@@ -2,13 +2,13 @@
 
 A bank queue manager that calls customers in the order required by Brazilian priority law and, with a 2:1 anti-starvation cycle, keeps conventional customers from waiting indefinitely. Tellers call and finish services from a web panel; a TV-style screen shows the current ticket and the three queues.
 
-University project for the Programming of computational solutions course unit (UNIFACS, 2026.2), A3 assessment: bank queue management system with legal priorities.
+University project for the Programming of Computational Solutions course unit (UNIFACS, 2026.2), A3 assessment: bank queue management system with legal priorities.
 
-![Call panel during a demo](docs/assets/en/panel.png)
+![Calling customers on the call panel: the last 80+ customer, then standard, standard, conventional (2x speed)](docs/assets/en/demo.gif)
 
 [Leia em português](README.pt-BR.md)
 
-Videos: [demo walkthrough](https://youtu.be/<id>) · [calling customers (GIF)](docs/assets/en/demo.gif) · Live app: [Streamlit Cloud](https://bank-queue-manager.streamlit.app/?lang=en) · Slides: [PDF](docs/en/slides.pdf)
+Live app: [bank-queue-manager.streamlit.app](https://bank-queue-manager.streamlit.app/?lang=en) · Slides: [PDF](docs/en/slides.pdf) · Report: [PDF](docs/en/report.pdf)
 
 [![tests](https://github.com/brunocmg/bank-queue-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/brunocmg/bank-queue-manager/actions/workflows/ci.yml)
 

@@ -4,11 +4,11 @@ Gerenciador de filas bancárias que chama os clientes na ordem exigida pelas lei
 
 Projeto universitário da unidade curricular Programação de Soluções Computacionais, avaliação A3: sistema de gerenciamento de filas bancárias com prioridades legais.
 
-![Painel de atendimento durante uma demonstração](docs/assets/pt/panel.png)
+![Chamadas no painel de atendimento: o último cliente 80+, depois padrão, padrão e convencional (velocidade 2x)](docs/assets/pt/demo.gif)
 
 [Read in English](README.md)
 
-Vídeos: [demonstração](https://youtu.be/<id>) · [chamando clientes (GIF)](docs/assets/pt/demo.gif) · App online: [Streamlit Cloud](https://bank-queue-manager.streamlit.app/?lang=pt) · Slides: [PDF](docs/pt/slides.pdf)
+App online: [bank-queue-manager.streamlit.app](https://bank-queue-manager.streamlit.app/?lang=pt) · Slides: [PDF](docs/pt/slides.pdf) · Relatório: [PDF](docs/pt/relatorio.pdf)
 
 [![tests](https://github.com/brunocmg/bank-queue-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/brunocmg/bank-queue-manager/actions/workflows/ci.yml)
 
