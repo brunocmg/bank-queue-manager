@@ -19,6 +19,7 @@ import streamlit as st
 from dotenv import load_dotenv
 from psycopg_pool import ConnectionPool
 
+from app.i18n import t
 from bank_queue.core.queue_manager import QueueManager
 from bank_queue.demo.customer_factory import CustomerFactory
 from bank_queue.infra.db import create_pool
@@ -122,25 +123,23 @@ def operator_allowed() -> bool:
 
 
 SCHEMA_ERRORS = (psycopg.errors.UndefinedTable, psycopg.errors.UndefinedColumn, psycopg.errors.UndefinedFunction)
-SCHEMA_HELP = ("O banco não tem as tabelas desta versão do app. Rode `python scripts/init_db.py` "
-               "(ou `python scripts/init_db.py --reset` se ele foi criado por uma versão anterior).")
 
 
 def require_repository() -> PostgresRepository:
     try:
         repo = get_repository()
     except SCHEMA_ERRORS:
-        st.error(SCHEMA_HELP)
+        st.error(t("msg.schema"))
         st.stop()
     if repo is None:
-        st.error("Defina DATABASE_URL no .env (local) ou em Secrets (Streamlit Cloud).")
+        st.error(t("msg.no_database"))
         st.stop()
     return repo
 
 
 def error_message(error: Exception) -> str:
     if isinstance(error, QueueError):
-        return str(error)
+        return t(f"error.{error.code}", counter=error.counter)
     if isinstance(error, SCHEMA_ERRORS):
-        return SCHEMA_HELP
-    return f"Erro ao acessar o banco de dados: {error}"
+        return t("msg.schema")
+    return t("msg.db_error", error=error)

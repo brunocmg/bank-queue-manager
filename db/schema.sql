@@ -73,6 +73,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS services_one_open_per_counter
 
 CREATE INDEX IF NOT EXISTS services_room_called_at_idx ON services (room, called_at DESC);
 
+-- Business-rule errors use custom SQLSTATE codes so the app can show them in the user's
+-- language: BQ001 counter busy, BQ002 customer already called, BQ003 cycle moved,
+-- BQ004 no open service at the counter.
+
 -- Earlier versions of call_customer (replaced by the one below).
 DROP FUNCTION IF EXISTS call_customer(UUID, INT);
 DROP FUNCTION IF EXISTS call_customer(VARCHAR, UUID, INT);
@@ -93,19 +97,20 @@ DECLARE
 BEGIN
     IF EXISTS (SELECT 1 FROM services
                 WHERE room = p_room AND counter = p_counter AND finished_at IS NULL) THEN
-        RAISE EXCEPTION 'O guichê % ainda tem um atendimento em andamento. Finalize-o antes de chamar o próximo.', p_counter;
+        RAISE EXCEPTION 'O guichê % ainda tem um atendimento em andamento. Finalize-o antes de chamar o próximo.', p_counter
+            USING ERRCODE = 'BQ001';
     END IF;
 
     UPDATE customers SET status = 'in_service'
      WHERE id = p_customer_id AND room = p_room AND status = 'waiting';
     IF NOT FOUND THEN
-        RAISE EXCEPTION 'Este cliente já foi chamado por outro guichê.';
+        RAISE EXCEPTION 'Este cliente já foi chamado por outro guichê.' USING ERRCODE = 'BQ002';
     END IF;
 
     UPDATE rooms SET cycle_step = p_step_after, cycle_count = p_count_after
      WHERE id = p_room AND cycle_step = p_step_before AND cycle_count = p_count_before;
     IF NOT FOUND THEN
-        RAISE EXCEPTION 'A fila mudou enquanto você chamava. Tente de novo.';
+        RAISE EXCEPTION 'A fila mudou enquanto você chamava. Tente de novo.' USING ERRCODE = 'BQ003';
     END IF;
 
     INSERT INTO services (room, customer_id, counter)
@@ -129,7 +134,7 @@ BEGIN
     RETURNING * INTO v_service;
 
     IF v_service.id IS NULL THEN
-        RAISE EXCEPTION 'O guichê % não tem atendimento em andamento.', p_counter;
+        RAISE EXCEPTION 'O guichê % não tem atendimento em andamento.', p_counter USING ERRCODE = 'BQ004';
     END IF;
 
     UPDATE customers SET status = 'served' WHERE id = v_service.customer_id;

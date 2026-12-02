@@ -2,13 +2,13 @@
 
 A bank queue manager that calls customers in the order required by Brazilian priority law and, with a 2:1 anti-starvation cycle, keeps conventional customers from waiting indefinitely. Tellers call and finish services from a web panel; a TV-style screen shows the current ticket and the three queues.
 
-University project for the <course unit name> course unit of the Software Engineering degree (UNIFACS, 2026.2), A3 assessment: bank queue management system with legal priorities.
+University project for the Programming of computational solutions course unit (UNIFACS, 2026.2), A3 assessment: bank queue management system with legal priorities.
 
-![Call panel during a demo](docs/assets/panel.png)
+![Call panel during a demo](docs/assets/en/panel.png)
 
 [Leia em português](README.pt-BR.md)
 
-Videos: [demo walkthrough](https://youtu.be/<id>) · [calling customers (GIF)](docs/assets/demo.gif) · Live app: [Streamlit Cloud](https://<app>.streamlit.app) · Slides: [PDF](docs/slides.pdf)
+Videos: [demo walkthrough](https://youtu.be/<id>) · [calling customers (GIF)](docs/assets/en/demo.gif) · Live app: [Streamlit Cloud](https://<app>.streamlit.app/?lang=en) · Slides: [PDF](docs/en/slides.pdf)
 
 [![tests](https://github.com/brunocmg/bank-queue-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/brunocmg/bank-queue-manager/actions/workflows/ci.yml)
 
@@ -42,7 +42,7 @@ flowchart LR
 
 | Layer | Folder | Responsibility |
 |---|---|---|
-| Interface | `app/`, `streamlit_app.py` | Home, call panel and database pages (in Portuguese) |
+| Interface | `app/`, `streamlit_app.py` | Home, call panel and database pages, in Portuguese or English (`app/i18n.py`) |
 | Domain | `bank_queue/core/` | `Customer`, `PriorityLevel`, `schedule_next()`, `QueueManager`. No database or Streamlit code |
 | Infrastructure | `bank_queue/infra/` | The only layer that talks to the database; returns domain objects |
 | Demo data | `bank_queue/demo/` | `CustomerFactory` (Faker, pt_BR) |
@@ -75,7 +75,7 @@ For a real branch, set `APP_MODE=branch`: everybody shares the room `main`, and 
 
 ### Why Neon instead of Supabase
 
-The version presented in class used Supabase ([original/](original/)). For a portfolio demo that people open weeks later, that was a problem: at the time of writing, Supabase's free plan **pauses a project after about a week without activity**, and it stays offline until someone restores it from the dashboard. Neon's free plan also suspends an idle database, but only the compute, and it **resumes by itself on the next connection** after a short delay. The connection pool checks each connection before using it, so the first visitor after a pause gets a working page instead of an error.
+The version presented in class used Supabase ([original-submission/](original-submission/)). For a portfolio demo that people open weeks later, that was a problem: at the time of writing, Supabase's free plan **pauses a project after about a week without activity**, and it stays offline until someone restores it from the dashboard. Neon's free plan also suspends an idle database, but only the compute, and it **resumes by itself on the next connection** after a short delay. The connection pool checks each connection before using it, so the first visitor after a pause gets a working page instead of an error.
 
 The switch only touched `bank_queue/infra/` and `db/`. The scheduling rule, the queue manager and the pages did not change, which is what the Repository layer is for.
 
@@ -99,10 +99,11 @@ The switch only touched `bank_queue/infra/` and `db/`. The scheduling rule, the 
 | Home | Customers waiting per level, number of calls, explanation of the call order |
 | Call panel | Current ticket, the three queues, average wait and the next turn of the cycle, refreshed every 5 s (paused after 15 min idle in the demo). Pick a counter and use **Chamar próximo** / **Finalizar atendimento** |
 | Database | Customer and service tables (CPF masked), generate demo customers, restart the demo (back to 100) |
+| Every page | **PT / EN** selector in the sidebar. A link can open the app in a language with `?lang=en` or `?lang=pt`, and F5 keeps it |
 
 | Home | Call panel | Database |
 |---|---|---|
-| ![Home](docs/assets/home.png) | ![Call panel](docs/assets/panel.png) | ![Database](docs/assets/database.png) |
+| ![Home](docs/assets/en/home.png) | ![Call panel](docs/assets/en/panel.png) | ![Database](docs/assets/en/database.png) |
 
 The public demo has no password: each visitor works in their own room (see [Public demo](#public-demo-one-room-per-visitor)).
 
@@ -133,7 +134,7 @@ Any PostgreSQL 13+ works; Neon is only what the public demo uses.
 pytest
 ```
 
-41 tests. 28 run in memory (scheduling rule, queue manager with fake repositories, customer factory). 13 run the SQL functions, the rooms and the stored cycle against a real PostgreSQL in a throwaway schema; set `TEST_DATABASE_URL` to enable them locally. CI runs all 41 against PostgreSQL 17.
+46 tests. 33 run in memory (scheduling rule, queue manager with fake repositories, customer factory, translations). 13 run the SQL functions, the rooms and the stored cycle against a real PostgreSQL in a throwaway schema; set `TEST_DATABASE_URL` to enable them locally. CI runs all 46 against PostgreSQL 17.
 
 | Scenario | Expected result |
 |---|---|
@@ -149,6 +150,7 @@ pytest
 | Room idle for 3 hours | Deleted by the cleanup; the `main` room never is |
 | App restarts after 2 standard-priority calls | The next call is the conventional customer (cycle read from the database) |
 | Two servers call with the same stale cycle | The second call is refused and rolled back |
+| Portuguese and English texts | Same keys and placeholders in both; every database error and legal reason has a translation |
 
 ## Results
 
@@ -187,9 +189,9 @@ Simulation with 500 customers waiting at the same time (the worst case for starv
 
 ## What changed after the presentation
 
-The version presented in class is kept unchanged in [original/](original/), with its own README in Portuguese. This version:
+The version presented in class is kept unchanged in [original-submission/](original-submission/), with its own README, report, slides and class diagram, all in Portuguese. This version:
 
-- Translates the code, folders and documentation to English. The interface stays in Portuguese because it is meant for Brazilian bank branches.
+- Translates the code, folders and documentation to English, and adds a PT / EN selector to the interface (Portuguese by default, since it is meant for Brazilian bank branches).
 - Moves from Supabase to Neon (see [Why Neon instead of Supabase](#why-neon-instead-of-supabase)) and from the Supabase SDK to plain SQL with psycopg.
 - Reorganizes the code into layers (`core`, `infra`, `app`) so the pages no longer query the database directly.
 - Replaces the operator password of the public demo with one room per visitor (100 customers, reset on F5).
@@ -204,7 +206,7 @@ The version presented in class is kept unchanged in [original/](original/), with
 ├── README.md
 ├── README.pt-BR.md
 ├── streamlit_app.py        entry point
-├── app/                    Streamlit pages, labels (pt-BR), static/panel.html
+├── app/                    Streamlit pages, i18n.py (PT/EN texts), static/panel.html
 ├── bank_queue/
 │   ├── core/               models.py, scheduler.py, queue_manager.py
 │   ├── infra/              db.py, repository.py
@@ -215,18 +217,18 @@ The version presented in class is kept unchanged in [original/](original/), with
 ├── docs/
 │   ├── architecture.md
 │   ├── ai-usage.md
-│   ├── report-pt-BR.pdf    (group report, in Portuguese)
-│   ├── slides.pdf
-│   └── assets/             screenshots and GIF
-└── original/               version presented in class (Supabase, Portuguese)
+│   ├── en/                 report, slides and class diagram (English)
+│   ├── pt/                 report, slides and class diagram (Portuguese)
+│   └── assets/en, assets/pt  screenshots and GIF in each language
+└── original-submission/    version presented in class (Supabase, Portuguese) with its report, slides and diagram
 ```
 
 ## Documentation
 
 - [Architecture](docs/architecture.md)
-- [Group report (Portuguese)](docs/report-pt-BR.pdf)
+- [Report](docs/en/report.pdf) · [Slides](docs/en/slides.pdf) · [Class diagram](docs/en/class-diagram.drawio)
 - [AI assistance](docs/ai-usage.md)
-- Slides: [PDF](docs/slides.pdf)
+- Original submission (Portuguese): [report](original-submission/Documentação/Relatório%20Técnico%20-%20Sistema%20de%20Gerenciamento%20de%20Filas%20Bancárias%202.0.pdf) · [slides](original-submission/Documentação/Projeto_A3_Filas_Bancarias%20-%202.0.pptx) · [class diagram](original-submission/Documentação/Diagrama%20de%20sergio.drawio) · [assignment](original-submission/Documentação/A3%20-%20sergio.pdf)
 
 ## Authors
 

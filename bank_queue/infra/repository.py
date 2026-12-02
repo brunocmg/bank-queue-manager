@@ -19,9 +19,23 @@ MAIN_ROOM = "main"
 CUSTOMER_COLUMNS = "id, ticket, name, cpf, birth_date, priority_level, reason, status, arrived_at"
 
 
+# Custom SQLSTATE codes raised by the functions in db/schema.sql.
+ERROR_CODES = {
+    "BQ001": "counter_busy",
+    "BQ002": "already_called",
+    "BQ003": "cycle_moved",
+    "BQ004": "no_open_service",
+}
+
+
 class QueueError(Exception):
-    """A business rule refused the operation (busy counter, customer already called...).
-    The message comes from the SQL function and is meant for the operator."""
+    """A business rule refused the operation. `code` is one of ERROR_CODES' values, so the
+    interface can show it in any language; the message (Portuguese) comes from the database."""
+
+    def __init__(self, code: str, message: str, counter: int | None = None):
+        super().__init__(message)
+        self.code = code
+        self.counter = counter
 
 
 @dataclass(frozen=True)
@@ -96,14 +110,17 @@ class PostgresRepository:
             cur.execute(sql, {"room": self.room, **params})
             return cur.fetchall()
 
-    def _call_function(self, sql: str, params: tuple) -> None:
+    def _call_function(self, sql: str, params: tuple, counter: int) -> None:
         try:
             with self._pool.connection() as conn:
                 conn.execute(sql, (self.room, *params))
-        except psycopg.errors.RaiseException as e:  # RAISE EXCEPTION in plpgsql
-            raise QueueError(e.diag.message_primary) from e
         except psycopg.errors.UniqueViolation as e:  # two calls raced for the same counter
-            raise QueueError("Este guichê já está atendendo alguém. Finalize o atendimento atual.") from e
+            raise QueueError("counter_busy", "Este guichê já está atendendo alguém.", counter) from e
+        except psycopg.Error as e:
+            code = ERROR_CODES.get(e.sqlstate or "")
+            if code is None:
+                raise
+            raise QueueError(code, e.diag.message_primary or str(e), counter) from e
 
     def touch(self) -> bool:
         """Mark the room as in use, so cleanup_rooms keeps it. False if the room no longer exists."""
@@ -139,10 +156,11 @@ class PostgresRepository:
         self._call_function(
             "SELECT call_customer(%s, %s, %s, %s, %s, %s, %s)",
             (customer_id, int(counter), *cycle_before, *cycle_after),
+            int(counter),
         )
 
     def finish_service(self, counter: int) -> None:
-        self._call_function("SELECT finish_service(%s, %s)", (int(counter),))
+        self._call_function("SELECT finish_service(%s, %s)", (int(counter),), int(counter))
 
     # ------------------------------------------------------------- customers
     def add_customers(self, customers: Iterable[Customer]) -> int:

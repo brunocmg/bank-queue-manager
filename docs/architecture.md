@@ -114,4 +114,10 @@ Status changes only through the SQL functions: `waiting → in_service` (`call_c
 
 ## Language
 
-Code, folders, SQL identifiers and docs are in English. Text that end users read stays in Portuguese: the Streamlit pages (`app/labels.py`, `app/static/panel.html`), error messages raised by the SQL functions, and the legal reasons in `db/seed.sql` and `bank_queue/demo/customer_factory.py`.
+Code, folders, SQL identifiers and docs are in English. The interface is in Portuguese or English:
+
+- Every string lives in `app/i18n.py` (`TEXT["pt"]`, `TEXT["en"]`); pages call `t("key")`. The call panel (`static/panel.html`) receives its strings as a JSON object, like the queue data.
+- The language comes from the sidebar selector or from `?lang=pt|en` in the URL; the selector writes it back to the URL so F5 keeps it. Portuguese is the default.
+- The SQL functions raise custom SQLSTATE codes (`BQ001`-`BQ004`); the repository turns them into `QueueError(code)` and the app shows the message for that code in the active language.
+- Legal reasons are stored in Portuguese (`db/seed.sql`, `customer_factory.py`) because they quote Brazilian law, and shown through `REASONS_EN` in English. Customer names stay Brazilian in both languages.
+- `tests/test_i18n.py` checks that both languages have the same keys and placeholders and that every error code and legal reason has a translation.

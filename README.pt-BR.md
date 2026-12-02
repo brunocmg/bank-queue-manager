@@ -2,13 +2,13 @@
 
 Gerenciador de filas bancárias que chama os clientes na ordem exigida pelas leis brasileiras de prioridade e, com um ciclo anti-inanição 2:1, impede que o cliente convencional espere indefinidamente. Os guichês chamam e finalizam atendimentos por um painel web; uma tela estilo "TV de banco" mostra a senha atual e as três filas.
 
-Projeto universitário da unidade curricular <nome da UC> do curso de Engenharia de Software (UNIFACS, 2026.2), avaliação A3: sistema de gerenciamento de filas bancárias com prioridades legais.
+Projeto universitário da unidade curricular Programação de Soluções Computacionais, avaliação A3: sistema de gerenciamento de filas bancárias com prioridades legais.
 
-![Painel de atendimento durante uma demonstração](docs/assets/panel.png)
+![Painel de atendimento durante uma demonstração](docs/assets/pt/panel.png)
 
 [Read in English](README.md)
 
-Vídeos: [demonstração](https://youtu.be/<id>) · [chamando clientes (GIF)](docs/assets/demo.gif) · App online: [Streamlit Cloud](https://<app>.streamlit.app) · Slides: [PDF](docs/slides.pdf)
+Vídeos: [demonstração](https://youtu.be/<id>) · [chamando clientes (GIF)](docs/assets/pt/demo.gif) · App online: [Streamlit Cloud](https://<app>.streamlit.app/?lang=pt) · Slides: [PDF](docs/pt/slides.pdf)
 
 [![tests](https://github.com/brunocmg/bank-queue-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/brunocmg/bank-queue-manager/actions/workflows/ci.yml)
 
@@ -42,7 +42,7 @@ flowchart LR
 
 | Camada | Pasta | Responsabilidade |
 |---|---|---|
-| Interface | `app/`, `streamlit_app.py` | Páginas Início, Painel de atendimento e Banco de dados (em português) |
+| Interface | `app/`, `streamlit_app.py` | Páginas Início, Painel de atendimento e Banco de dados, em português ou inglês (`app/i18n.py`) |
 | Domínio | `bank_queue/core/` | `Customer`, `PriorityLevel`, `schedule_next()`, `QueueManager`. Sem código de banco ou de Streamlit |
 | Infraestrutura | `bank_queue/infra/` | Única camada que conversa com o banco; devolve objetos de domínio |
 | Dados de demonstração | `bank_queue/demo/` | `CustomerFactory` (Faker, pt_BR) |
@@ -75,7 +75,7 @@ Para uma agência de verdade, use `APP_MODE=branch`: todos compartilham a sala `
 
 ### Por que Neon em vez de Supabase
 
-A versão apresentada em aula usava Supabase ([original/](original/)). Para uma demo de portfólio, que as pessoas abrem semanas depois, isso era um problema: no momento em que este texto foi escrito, o plano gratuito do Supabase **pausa o projeto depois de cerca de uma semana sem atividade**, e ele fica fora do ar até alguém reativá-lo pelo painel. O plano gratuito do Neon também suspende um banco ocioso, mas só o processamento, e ele **volta sozinho na próxima conexão**, com um pequeno atraso. O pool de conexões testa cada conexão antes de usá-la, então o primeiro visitante depois de uma pausa recebe a página funcionando em vez de um erro.
+A versão apresentada em aula usava Supabase ([original-submission/](original-submission/)). Para uma demo de portfólio, que as pessoas abrem semanas depois, isso era um problema: no momento em que este texto foi escrito, o plano gratuito do Supabase **pausa o projeto depois de cerca de uma semana sem atividade**, e ele fica fora do ar até alguém reativá-lo pelo painel. O plano gratuito do Neon também suspende um banco ocioso, mas só o processamento, e ele **volta sozinho na próxima conexão**, com um pequeno atraso. O pool de conexões testa cada conexão antes de usá-la, então o primeiro visitante depois de uma pausa recebe a página funcionando em vez de um erro.
 
 A troca só mexeu em `bank_queue/infra/` e `db/`. A regra de escalonamento, o gerenciador de filas e as páginas não mudaram, e é para isso que serve a camada Repository.
 
@@ -99,10 +99,11 @@ A troca só mexeu em `bank_queue/infra/` e `db/`. A regra de escalonamento, o ge
 | Início | Clientes aguardando por nível, número de chamadas e explicação da ordem de chamada |
 | Painel de atendimento | Senha atual, as três filas, espera média e a próxima vez no ciclo, atualizados a cada 5 s (pausa depois de 15 min parado na demo). Escolha o guichê e use **Chamar próximo** / **Finalizar atendimento** |
 | Banco de dados | Tabelas de clientes e atendimentos (CPF mascarado), gerar clientes de demonstração, reiniciar a demonstração (volta a 100) |
+| Todas as páginas | Seletor **PT / EN** na barra lateral. Um link pode abrir o app num idioma com `?lang=pt` ou `?lang=en`, e o F5 mantém a escolha |
 
 | Início | Painel de atendimento | Banco de dados |
 |---|---|---|
-| ![Início](docs/assets/home.png) | ![Painel](docs/assets/panel.png) | ![Banco de dados](docs/assets/database.png) |
+| ![Início](docs/assets/pt/home.png) | ![Painel](docs/assets/pt/panel.png) | ![Banco de dados](docs/assets/pt/database.png) |
 
 A demo pública não tem senha: cada visitante trabalha na própria sala (veja [Demo pública](#demo-pública-uma-sala-por-visitante)).
 
@@ -133,7 +134,7 @@ Qualquer PostgreSQL 13+ funciona; o Neon é só o que a demo pública usa.
 pytest
 ```
 
-41 testes. 28 rodam em memória (regra de escalonamento, gerenciador de filas com repositórios falsos, fábrica de clientes). 13 rodam as funções SQL, as salas e o ciclo salvo contra um PostgreSQL de verdade, num schema descartável; defina `TEST_DATABASE_URL` para rodá-los localmente. O CI roda os 41 contra PostgreSQL 17.
+46 testes. 33 rodam em memória (regra de escalonamento, gerenciador de filas com repositórios falsos, fábrica de clientes, traduções). 13 rodam as funções SQL, as salas e o ciclo salvo contra um PostgreSQL de verdade, num schema descartável; defina `TEST_DATABASE_URL` para rodá-los localmente. O CI roda os 46 contra PostgreSQL 17.
 
 | Cenário | Resultado esperado |
 |---|---|
@@ -149,6 +150,7 @@ pytest
 | Sala parada há 3 horas | Apagada pela limpeza; a sala `main` nunca é |
 | O app reinicia depois de 2 chamadas de prioridade padrão | A próxima chamada é o convencional (ciclo lido do banco) |
 | Dois servidores chamam com o mesmo ciclo desatualizado | A segunda chamada é recusada e desfeita |
+| Textos em português e inglês | Mesmas chaves e variáveis nos dois; todo erro do banco e todo motivo legal tem tradução |
 
 ## Resultados
 
@@ -187,9 +189,9 @@ Simulação com 500 clientes aguardando ao mesmo tempo (o pior caso para a inani
 
 ## O que mudou depois da apresentação
 
-A versão apresentada em aula está guardada sem alterações em [original/](original/), com o README original em português. Esta versão:
+A versão apresentada em aula está guardada sem alterações em [original-submission/](original-submission/), com o README, o relatório, os slides e o diagrama de classes originais, em português. Esta versão:
 
-- Traduz o código, as pastas e a documentação para o inglês. A interface continua em português porque é feita para agências brasileiras.
+- Traduz o código, as pastas e a documentação para o inglês e coloca um seletor PT / EN na interface (português por padrão, já que é feita para agências brasileiras).
 - Troca o Supabase pelo Neon (veja [Por que Neon em vez de Supabase](#por-que-neon-em-vez-de-supabase)) e o SDK do Supabase por SQL puro com psycopg.
 - Reorganiza o código em camadas (`core`, `infra`, `app`), e as páginas deixam de consultar o banco diretamente.
 - Troca a senha de operador da demo pública por uma sala por visitante (100 clientes, que voltam no F5).
@@ -204,7 +206,7 @@ A versão apresentada em aula está guardada sem alterações em [original/](ori
 ├── README.md
 ├── README.pt-BR.md
 ├── streamlit_app.py        ponto de entrada
-├── app/                    páginas do Streamlit, textos (pt-BR), static/panel.html
+├── app/                    páginas do Streamlit, i18n.py (textos PT/EN), static/panel.html
 ├── bank_queue/
 │   ├── core/               models.py, scheduler.py, queue_manager.py
 │   ├── infra/              db.py, repository.py
@@ -215,18 +217,18 @@ A versão apresentada em aula está guardada sem alterações em [original/](ori
 ├── docs/
 │   ├── architecture.md
 │   ├── ai-usage.md
-│   ├── report-pt-BR.pdf    (relatório do grupo)
-│   ├── slides.pdf
-│   └── assets/             prints e GIF
-└── original/               versão apresentada em aula (Supabase, em português)
+│   ├── en/                 relatório, slides e diagrama de classes (inglês)
+│   ├── pt/                 relatório, slides e diagrama de classes (português)
+│   └── assets/en, assets/pt  prints e GIF em cada idioma
+└── original-submission/    versão apresentada em aula (Supabase, em português) com relatório, slides e diagrama
 ```
 
 ## Documentação
 
 - [Arquitetura](docs/architecture.md) (em inglês)
-- [Relatório do grupo](docs/report-pt-BR.pdf)
+- [Relatório](docs/pt/relatorio.pdf) · [Slides](docs/pt/slides.pdf) · [Diagrama de classes](docs/pt/diagrama-de-classes.drawio)
 - [Uso de IA](docs/ai-usage.md) (em inglês)
-- Slides: [PDF](docs/slides.pdf)
+- Entrega original: [relatório](original-submission/Documentação/Relatório%20Técnico%20-%20Sistema%20de%20Gerenciamento%20de%20Filas%20Bancárias%202.0.pdf) · [slides](original-submission/Documentação/Projeto_A3_Filas_Bancarias%20-%202.0.pptx) · [diagrama de classes](original-submission/Documentação/Diagrama%20de%20sergio.drawio) · [enunciado](original-submission/Documentação/A3%20-%20sergio.pdf)
 
 ## Autores
 

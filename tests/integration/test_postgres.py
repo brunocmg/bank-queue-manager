@@ -69,22 +69,25 @@ def test_same_customer_cannot_be_called_twice(repo):
     (a,) = people(("A", PriorityLevel.CONVENTIONAL))
     repo.add_customers([a])
     repo.call_customer(a.id, 1)
-    with pytest.raises(QueueError, match="já foi chamado"):
+    with pytest.raises(QueueError) as error:
         repo.call_customer(a.id, 2)
+    assert error.value.code == "already_called"
 
 
 def test_busy_counter_cannot_call(repo):
     a, b = people(("A", PriorityLevel.CONVENTIONAL), ("B", PriorityLevel.CONVENTIONAL))
     repo.add_customers([a, b])
     repo.call_customer(a.id, 1)
-    with pytest.raises(QueueError, match="em andamento"):
+    with pytest.raises(QueueError) as error:
         repo.call_customer(b.id, 1)
+    assert (error.value.code, error.value.counter) == ("counter_busy", 1)
     assert [x.name for x in repo.list_waiting()] == ["B"]
 
 
 def test_finish_without_open_service_fails(repo):
-    with pytest.raises(QueueError, match="não tem atendimento"):
+    with pytest.raises(QueueError) as error:
         repo.finish_service(9)
+    assert (error.value.code, error.value.counter) == ("no_open_service", 9)
 
 
 def test_stats_and_delete_all(repo):
@@ -168,8 +171,9 @@ def test_stale_cycle_is_rejected_by_the_database(repo):
     a_customer, b_customer = people(("P0", PriorityLevel.PRIORITY), ("P1", PriorityLevel.PRIORITY))
     repo.add_customers([a_customer, b_customer])
     repo.call_customer(a_customer.id, 1, cycle_before=(0, 0), cycle_after=(0, 1))
-    with pytest.raises(QueueError, match="mudou"):
+    with pytest.raises(QueueError) as error:
         repo.call_customer(b_customer.id, 2, cycle_before=(0, 0), cycle_after=(0, 1))
+    assert error.value.code == "cycle_moved"
     # the whole call was rolled back: the customer is still waiting
     assert [c.name for c in repo.list_waiting()] == ["P1"]
     assert repo.cycle_position() == (0, 1)

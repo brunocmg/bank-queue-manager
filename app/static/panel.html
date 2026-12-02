@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Painel de atendimento</title>
+<title></title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..800&display=swap" rel="stylesheet">
@@ -106,12 +106,12 @@
 <body>
   <header class="top">
     <div>
-      <h1>Painel de atendimento</h1>
-      <div class="branch">Agência 001</div>
+      <h1 id="title"></h1>
+      <div class="branch" id="branch"></div>
     </div>
     <div class="state">
-      <span id="db"><span class="dot"></span>Conectando ao banco</span>
-      <span id="service"><span class="dot wait"></span>Atendimento não iniciado</span>
+      <span id="db"><span class="dot"></span><span id="connecting"></span></span>
+      <span id="service"></span>
       <span class="clock num" id="clock">--:--</span>
     </div>
   </header>
@@ -122,16 +122,32 @@
   (function () {
     'use strict';
     const DATA = null; // replaced by Python (app/pages/panel.py)
+    const TEXT = null; // interface strings in the active language (app/i18n.py)
 
-    // Interface text stays in Portuguese.
+    function tr(key, values) {
+      let text = TEXT[key] ?? key;
+      for (const [name, value] of Object.entries(values || {})) text = text.replace('{' + name + '}', value);
+      return text;
+    }
+
     const LEVELS = {
-      0: { key: 'super',        name: 'Superprioridade',   law: '80 anos ou mais',                letter: 'S', color: 'var(--super)' },
-      1: { key: 'priority',     name: 'Prioridade padrão', law: 'Idosos 60+, gestantes, PCD, TEA', letter: 'P', color: 'var(--priority)' },
-      2: { key: 'conventional', name: 'Convencional',      law: 'Sem prioridade legal',            letter: 'C', color: 'var(--conventional)' }
+      0: { key: 'super',        letter: 'S', color: 'var(--super)' },
+      1: { key: 'priority',     letter: 'P', color: 'var(--priority)' },
+      2: { key: 'conventional', letter: 'C', color: 'var(--conventional)' }
     };
-    const NEXT_TURN = { super: 'Superprioridade', priority: 'Prioridade padrão', conventional: 'Convencional' };
-    const STATUS = { in_service: 'Em atendimento', served: 'Atendido', waiting: 'Aguardando', cancelled: 'Cancelado' };
+    for (const level of Object.values(LEVELS)) {
+      level.name = tr('level.' + level.key);
+      level.law = tr('law.' + level.key);
+    }
+    const LOCALE = tr('locale');
     const PER_QUEUE = 8;
+
+    document.documentElement.lang = tr('lang');
+    document.title = tr('title');
+    document.getElementById('title').textContent = tr('title');
+    document.getElementById('branch').textContent = tr('branch');
+    document.getElementById('connecting').textContent = tr('connecting');
+    document.getElementById('service').innerHTML = '<span class="dot wait"></span>' + tr('not_started');
 
     function esc(s) {
       if (s === null || s === undefined) return '';
@@ -140,7 +156,7 @@
     function time(iso) {
       if (!iso) return '';
       const d = new Date(iso);
-      return isNaN(d) ? '' : d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      return isNaN(d) ? '' : d.toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
     }
     function duration(ms) {
       if (ms === null || ms === undefined) return '—';
@@ -148,7 +164,7 @@
       if (min < 60) return min + ' min';
       const h = Math.floor(min / 60);
       if (h < 48) return h + ' h ' + (min % 60) + ' min';
-      return Math.round(h / 24) + ' dias';
+      return Math.round(h / 24) + ' ' + tr('days');
     }
     function code(t) {
       const level = LEVELS[t.priority] || LEVELS[2];
@@ -157,32 +173,32 @@
 
     function clock() {
       document.getElementById('clock').textContent =
-        new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        new Date().toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     }
 
     function ticket(t) {
       if (!t) {
-        return `<section class="ticket empty" aria-label="Senha atual">
-          <div class="label">Senha atual</div>
+        return `<section class="ticket empty" aria-label="${tr('current')}">
+          <div class="label">${tr('current')}</div>
           <div class="code num">—</div>
-          <div class="detail">Nenhum cliente chamado ainda.</div>
+          <div class="detail">${tr('none_called')}</div>
           <div class="perforation"></div>
-          <div class="detail">Use “Chamar próximo” para começar.</div>
+          <div class="detail">${tr('use_call')}</div>
         </section>`;
       }
       const level = LEVELS[t.priority] || LEVELS[2];
-      return `<section class="ticket" id="ticket" style="--color:${level.color}" aria-live="polite" aria-label="Senha atual">
-        <div class="label">Senha atual</div>
+      return `<section class="ticket" id="ticket" style="--color:${level.color}" aria-live="polite" aria-label="${tr('current')}">
+        <div class="label">${tr('current')}</div>
         <div class="code num">${esc(code(t))}</div>
         <div class="category">${level.name}</div>
         <div class="perforation"></div>
         <div class="info-row">
-          <div><div class="label">Guichê</div><div class="counter num">${esc(t.counter)}</div></div>
-          <div class="detail">Chamada às ${time(t.called_at)}</div>
+          <div><div class="label">${tr('counter')}</div><div class="counter num">${esc(t.counter)}</div></div>
+          <div class="detail">${tr('called_at', { time: time(t.called_at) })}</div>
         </div>
         <div class="name">${esc(t.name)}</div>
         <div class="detail">${esc(t.reason)}</div>
-        <span class="status">${STATUS[t.status] || 'Chamado'}</span>
+        <span class="status">${TEXT['status.' + t.status] || tr('called')}</span>
       </section>`;
     }
 
@@ -198,8 +214,8 @@
       return `<section class="queue" style="--color:${level.color}" aria-label="${level.name}">
         <header><h2>${level.name}</h2><span class="size num">${list.length}</span></header>
         <div class="law">${level.law}</div>
-        ${list.length ? `<ol>${items}</ol>` : '<div class="none">Ninguém aguardando.</div>'}
-        ${rest > 0 ? `<div class="more">e mais ${rest} na fila</div>` : ''}
+        ${list.length ? `<ol>${items}</ol>` : `<div class="none">${tr('queue_empty')}</div>`}
+        ${rest > 0 ? `<div class="more">${tr('more', { n: rest })}</div>` : ''}
       </section>`;
     }
 
@@ -208,24 +224,24 @@
       const service = document.getElementById('service');
       const main = document.getElementById('content');
       if (!d) {
-        db.innerHTML = '<span class="dot fail"></span>Banco desconectado';
-        main.innerHTML = '<div class="offline">Não foi possível ler a fila no banco de dados. Confira a DATABASE_URL no .env ou em Secrets.</div>';
+        db.innerHTML = '<span class="dot fail"></span>' + tr('disconnected');
+        main.innerHTML = '<div class="offline">' + tr('offline') + '</div>';
         return;
       }
-      db.innerHTML = '<span class="dot ok"></span>Banco conectado';
+      db.innerHTML = '<span class="dot ok"></span>' + tr('connected');
       service.innerHTML = d.started
-        ? '<span class="dot ok"></span>Atendimento em andamento'
-        : '<span class="dot wait"></span>Atendimento não iniciado';
+        ? '<span class="dot ok"></span>' + tr('in_progress')
+        : '<span class="dot wait"></span>' + tr('not_started');
 
       const q = d.queues || { super: [], priority: [], conventional: [] };
       main.innerHTML = `
         <div class="grid">
           ${ticket(d.current)}
           <dl class="stats">
-            <div><dt>Aguardando</dt><dd class="num">${d.waiting}</dd></div>
-            <div><dt>Chamadas registradas</dt><dd class="num">${d.calls}</dd></div>
-            <div><dt>Espera média até a chamada</dt><dd class="text">${duration(d.average_wait_ms)}</dd></div>
-            <div><dt>Próxima vez no ciclo</dt><dd class="text">${NEXT_TURN[d.next_turn] || '—'}</dd></div>
+            <div><dt>${tr('waiting')}</dt><dd class="num">${d.waiting}</dd></div>
+            <div><dt>${tr('calls')}</dt><dd class="num">${d.calls}</dd></div>
+            <div><dt>${tr('avg_wait')}</dt><dd class="text">${duration(d.average_wait_ms)}</dd></div>
+            <div><dt>${tr('next_turn')}</dt><dd class="text">${d.next_turn ? tr('level.' + d.next_turn) : '—'}</dd></div>
           </dl>
         </div>
         <div class="queues">${queue(0, q.super)}${queue(1, q.priority)}${queue(2, q.conventional)}</div>`;

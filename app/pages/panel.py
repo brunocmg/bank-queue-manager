@@ -4,6 +4,7 @@ from pathlib import Path
 
 import streamlit as st
 
+from app.i18n import html_strings, reason, t
 from app.services import error_message, get_manager, is_demo, operator_allowed, password_required, require_repository
 from bank_queue.core.models import PriorityLevel
 
@@ -26,7 +27,7 @@ def build_payload(started: bool) -> dict:
                     "ticket": c.ticket,
                     "name": c.name,
                     "priority": int(c.priority),
-                    "reason": c.reason,
+                    "reason": reason(c.reason),
                     "arrived_at": c.arrived_at.isoformat(),
                 }
                 for c in manager.queue(level)
@@ -42,7 +43,7 @@ def build_payload(started: bool) -> dict:
         current = {
             "ticket": last.ticket,
             "name": last.customer_name,
-            "reason": last.reason,
+            "reason": reason(last.reason),
             "priority": int(last.priority),
             "counter": last.counter,
             "called_at": last.called_at.isoformat(),
@@ -63,9 +64,13 @@ def build_payload(started: bool) -> dict:
 
 def render_html(payload: dict | None) -> str:
     html = HTML_PATH.read_text(encoding="utf-8")
-    # "</" escaped so a name coming from the database cannot close the <script> tag.
-    data = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
-    return html.replace("const DATA = null;", f"const DATA = {data};", 1)
+
+    def as_js(value) -> str:
+        # "</" escaped so a name coming from the database cannot close the <script> tag.
+        return json.dumps(value, ensure_ascii=False).replace("</", "<\\/")
+
+    html = html.replace("const TEXT = null;", f"const TEXT = {as_js(html_strings())};", 1)
+    return html.replace("const DATA = null;", f"const DATA = {as_js(payload)};", 1)
 
 
 def mark_activity() -> None:
@@ -80,7 +85,7 @@ def resume() -> None:
 def call_next(counter: int) -> None:
     resume()
     if not operator_allowed():
-        st.session_state.notice = ("error", "Digite a senha do operador na barra lateral.")
+        st.session_state.notice = ("error", t("msg.need_password"))
         return
     manager, lock = get_manager()
     try:
@@ -91,19 +96,19 @@ def call_next(counter: int) -> None:
         st.session_state.notice = ("error", error_message(e))
         return
     if customer is None:
-        st.session_state.notice = ("info", "Ninguém aguardando. Gere clientes de demonstração na página Banco de dados.")
+        st.session_state.notice = ("info", t("panel.nobody"))
     else:
-        st.session_state.notice = ("success", f"Guichê {counter} chamou {customer.name}.")
+        st.session_state.notice = ("success", t("panel.called", counter=counter, name=customer.name))
 
 
 def finish(counter: int) -> None:
     resume()
     if not operator_allowed():
-        st.session_state.notice = ("error", "Digite a senha do operador na barra lateral.")
+        st.session_state.notice = ("error", t("msg.need_password"))
         return
     try:
         require_repository().finish_service(counter)
-        st.session_state.notice = ("success", f"Guichê {counter} finalizou o atendimento.")
+        st.session_state.notice = ("success", t("panel.finished", counter=counter))
     except Exception as e:
         st.session_state.notice = ("error", error_message(e))
 
@@ -137,21 +142,21 @@ enabled = started and operator_allowed()
 with st.container(border=True):
     c_start, c_counter, c_call, c_finish = st.columns([2, 1, 2, 2], vertical_alignment="bottom")
     with c_start:
-        if st.button("Atendimento iniciado" if started else "Iniciar atendimento", icon=":material/play_arrow:",
+        if st.button(t("panel.started") if started else t("panel.start"), icon=":material/play_arrow:",
                      disabled=started, width="stretch"):
             st.session_state.started = True
             resume()
             st.rerun()
     with c_counter:
-        counter = st.number_input("Guichê", min_value=1, max_value=99, value=1, step=1)
+        counter = st.number_input(t("panel.counter"), min_value=1, max_value=99, value=1, step=1)
     with c_call:
-        st.button("Chamar próximo", icon=":material/campaign:", type="primary", disabled=not enabled,
+        st.button(t("panel.call"), icon=":material/campaign:", type="primary", disabled=not enabled,
                   width="stretch", on_click=call_next, args=(int(counter),))
     with c_finish:
-        st.button("Finalizar atendimento", icon=":material/check_circle:", disabled=not enabled,
+        st.button(t("panel.finish"), icon=":material/check_circle:", disabled=not enabled,
                   width="stretch", on_click=finish, args=(int(counter),))
     if started and password_required() and not operator_allowed():
-        st.caption("Digite a senha do operador na barra lateral para chamar e finalizar.")
+        st.caption(t("panel.need_password"))
 
 if "notice" in st.session_state:
     kind, text = st.session_state.pop("notice")
@@ -159,8 +164,8 @@ if "notice" in st.session_state:
 
 if st.session_state.paused:
     c_text, c_button = st.columns([4, 1], vertical_alignment="center")
-    c_text.info(f"Painel pausado depois de {IDLE_MINUTES} minutos sem uso, para não consultar o banco à toa.")
-    c_button.button("Retomar", icon=":material/play_arrow:", on_click=resume, width="stretch")
+    c_text.info(t("panel.paused", minutes=IDLE_MINUTES))
+    c_button.button(t("panel.resume"), icon=":material/play_arrow:", on_click=resume, width="stretch")
     render_panel()  # last state, without auto-refresh
 else:
     live_panel()
