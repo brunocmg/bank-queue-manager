@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Painel de atendimento</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper: #EEF1F4;
+    --surface: #FFFFFF;
+    --ink: #14213D;
+    --ink-soft: #5B6476;
+    --line: #D5DBE3;
+    --super: #B42318;
+    --priority: #A15C07;
+    --conventional: #2F6F5E;
+    --condensed: 'Archivo', system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: 'Archivo', system-ui, sans-serif;
+    font-size: 15px;
+    line-height: 1.45;
+    padding: 4px 2px 24px;
+  }
+  .num { font-family: var(--condensed); font-variation-settings: 'wdth' 62; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+
+  /* Header */
+  .top { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+  .top h1 { font-size: 26px; font-weight: 700; font-variation-settings: 'wdth' 112; line-height: 1.1; }
+  .top .branch { color: var(--ink-soft); font-size: 14px; margin-top: 2px; }
+  .state { display: flex; align-items: center; gap: 18px; font-size: 14px; color: var(--ink-soft); }
+  .state .clock { font-size: 30px; color: var(--ink); }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; background: var(--line); }
+  .dot.ok { background: var(--conventional); }
+  .dot.fail { background: var(--super); }
+  .dot.wait { background: var(--priority); }
+
+  /* Main grid: ticket + indicators */
+  .grid { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; gap: 18px; align-items: start; }
+
+  /* The ticket: the highlight of the screen */
+  .ticket {
+    position: relative;
+    background: var(--surface);
+    border-radius: 10px;
+    padding: 22px 24px 20px;
+    border-top: 6px solid var(--color, var(--ink));
+    -webkit-mask: radial-gradient(circle 11px at 0 62%, transparent 98%, #000) left / 51% 100% no-repeat,
+                  radial-gradient(circle 11px at 100% 62%, transparent 98%, #000) right / 51% 100% no-repeat;
+            mask: radial-gradient(circle 11px at 0 62%, transparent 98%, #000) left / 51% 100% no-repeat,
+                  radial-gradient(circle 11px at 100% 62%, transparent 98%, #000) right / 51% 100% no-repeat;
+  }
+  .ticket .label { font-size: 13px; color: var(--ink-soft); }
+  .ticket .code { font-size: 92px; line-height: .95; color: var(--color, var(--ink)); margin: 4px 0 6px; }
+  .ticket .category { font-weight: 600; color: var(--color, var(--ink)); }
+  .ticket .perforation { border-top: 2px dashed var(--line); margin: 18px -24px 16px; }
+  .ticket .info-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  .ticket .counter { font-size: 56px; line-height: 1; }
+  .ticket .name { font-size: 17px; font-weight: 600; margin-top: 10px; }
+  .ticket .detail { font-size: 13px; color: var(--ink-soft); }
+  .ticket .status { display: inline-block; margin-top: 12px; font-size: 13px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: var(--paper); }
+  .ticket.empty .code { color: var(--line); }
+  .ticket.called { animation: called 1.2s ease-out 1; }
+  @keyframes called { 0% { transform: scale(1.03); box-shadow: 0 0 0 6px color-mix(in srgb, var(--color) 25%, transparent); } 100% { transform: none; box-shadow: none; } }
+
+  /* Three queues side by side */
+  .queues { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 18px; }
+  .queue { background: var(--surface); border-radius: 8px; border-left: 4px solid var(--color); padding: 14px 14px 10px; min-width: 0; }
+  .queue header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .queue h2 { font-size: 16px; font-weight: 700; color: var(--color); }
+  .queue .size { font-size: 34px; line-height: 1; color: var(--color); }
+  .queue .law { font-size: 12px; color: var(--ink-soft); margin: 2px 0 10px; }
+  .queue ol { list-style: none; }
+  .queue li { display: grid; grid-template-columns: 26px 1fr auto; gap: 8px; align-items: baseline; padding: 7px 0; border-top: 1px solid var(--paper); }
+  .queue li .pos { font-size: 18px; color: var(--ink-soft); }
+  .queue li:first-child .pos { color: var(--color); }
+  .queue li .who { min-width: 0; }
+  .queue li .who strong { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .queue li .who span { display: block; font-size: 12px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .queue li time { font-size: 12px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+  .queue .more { font-size: 13px; color: var(--ink-soft); padding-top: 8px; border-top: 1px solid var(--paper); }
+  .queue .none { font-size: 14px; color: var(--ink-soft); padding: 10px 0; }
+
+  /* Indicators */
+  .stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; background: var(--paper); border-radius: 8px; overflow: hidden; align-self: stretch; }
+  .stats div { padding: 18px 22px; background: var(--surface); display: flex; flex-direction: column; justify-content: center; }
+  .stats dd { font-size: 52px; line-height: 1.05; }
+  .stats dt { font-size: 13px; color: var(--ink-soft); }
+  .stats dd.text { font-size: 24px; font-family: inherit; font-variation-settings: 'wdth' 100; font-weight: 600; padding-top: 8px; }
+
+  .offline { background: var(--surface); border-radius: 8px; padding: 28px; text-align: center; color: var(--ink-soft); }
+
+  @media (max-width: 900px) {
+    .grid { grid-template-columns: 1fr; }
+    .queues { grid-template-columns: 1fr; }
+  }
+  @media (prefers-reduced-motion: reduce) { .ticket.called { animation: none; } }
+</style>
+</head>
+<body>
+  <header class="top">
+    <div>
+      <h1>Painel de atendimento</h1>
+      <div class="branch">Agência 001</div>
+    </div>
+    <div class="state">
+      <span id="db"><span class="dot"></span>Conectando ao banco</span>
+      <span id="service"><span class="dot wait"></span>Atendimento não iniciado</span>
+      <span class="clock num" id="clock">--:--</span>
+    </div>
+  </header>
+
+  <main id="content"></main>
+
+  <script>
+  (function () {
+    'use strict';
+    const DATA = null; // replaced by Python (app/pages/panel.py)
+
+    // Interface text stays in Portuguese.
+    const LEVELS = {
+      0: { key: 'super',        name: 'Superprioridade',   law: '80 anos ou mais',                letter: 'S', color: 'var(--super)' },
+      1: { key: 'priority',     name: 'Prioridade padrão', law: 'Idosos 60+, gestantes, PCD, TEA', letter: 'P', color: 'var(--priority)' },
+      2: { key: 'conventional', name: 'Convencional',      law: 'Sem prioridade legal',            letter: 'C', color: 'var(--conventional)' }
+    };
+    const NEXT_TURN = { super: 'Superprioridade', priority: 'Prioridade padrão', conventional: 'Convencional' };
+    const STATUS = { in_service: 'Em atendimento', served: 'Atendido', waiting: 'Aguardando', cancelled: 'Cancelado' };
+    const PER_QUEUE = 8;
+
+    function esc(s) {
+      if (s === null || s === undefined) return '';
+      return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+    function time(iso) {
+      if (!iso) return '';
+      const d = new Date(iso);
+      return isNaN(d) ? '' : d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    }
+    function duration(ms) {
+      if (ms === null || ms === undefined) return '—';
+      const min = Math.round(ms / 60000);
+      if (min < 60) return min + ' min';
+      const h = Math.floor(min / 60);
+      if (h < 48) return h + ' h ' + (min % 60) + ' min';
+      return Math.round(h / 24) + ' dias';
+    }
+    function code(t) {
+      const level = LEVELS[t.priority] || LEVELS[2];
+      return level.letter + String(t.ticket ?? '').padStart(3, '0');
+    }
+
+    function clock() {
+      document.getElementById('clock').textContent =
+        new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    }
+
+    function ticket(t) {
+      if (!t) {
+        return `<section class="ticket empty" aria-label="Senha atual">
+          <div class="label">Senha atual</div>
+          <div class="code num">—</div>
+          <div class="detail">Nenhum cliente chamado ainda.</div>
+          <div class="perforation"></div>
+          <div class="detail">Use “Chamar próximo” para começar.</div>
+        </section>`;
+      }
+      const level = LEVELS[t.priority] || LEVELS[2];
+      return `<section class="ticket" id="ticket" style="--color:${level.color}" aria-live="polite" aria-label="Senha atual">
+        <div class="label">Senha atual</div>
+        <div class="code num">${esc(code(t))}</div>
+        <div class="category">${level.name}</div>
+        <div class="perforation"></div>
+        <div class="info-row">
+          <div><div class="label">Guichê</div><div class="counter num">${esc(t.counter)}</div></div>
+          <div class="detail">Chamada às ${time(t.called_at)}</div>
+        </div>
+        <div class="name">${esc(t.name)}</div>
+        <div class="detail">${esc(t.reason)}</div>
+        <span class="status">${STATUS[t.status] || 'Chamado'}</span>
+      </section>`;
+    }
+
+    function queue(levelId, list) {
+      const level = LEVELS[levelId];
+      const items = list.slice(0, PER_QUEUE).map((t, i) => `
+        <li>
+          <span class="pos num">${i + 1}</span>
+          <span class="who"><strong>${esc(t.name)}</strong><span>${esc(t.reason)}</span></span>
+          <time>${time(t.arrived_at)}</time>
+        </li>`).join('');
+      const rest = list.length - PER_QUEUE;
+      return `<section class="queue" style="--color:${level.color}" aria-label="${level.name}">
+        <header><h2>${level.name}</h2><span class="size num">${list.length}</span></header>
+        <div class="law">${level.law}</div>
+        ${list.length ? `<ol>${items}</ol>` : '<div class="none">Ninguém aguardando.</div>'}
+        ${rest > 0 ? `<div class="more">e mais ${rest} na fila</div>` : ''}
+      </section>`;
+    }
+
+    function render(d) {
+      const db = document.getElementById('db');
+      const service = document.getElementById('service');
+      const main = document.getElementById('content');
+      if (!d) {
+        db.innerHTML = '<span class="dot fail"></span>Banco desconectado';
+        main.innerHTML = '<div class="offline">Não foi possível ler a fila no banco de dados. Confira a DATABASE_URL no .env ou em Secrets.</div>';
+        return;
+      }
+      db.innerHTML = '<span class="dot ok"></span>Banco conectado';
+      service.innerHTML = d.started
+        ? '<span class="dot ok"></span>Atendimento em andamento'
+        : '<span class="dot wait"></span>Atendimento não iniciado';
+
+      const q = d.queues || { super: [], priority: [], conventional: [] };
+      main.innerHTML = `
+        <div class="grid">
+          ${ticket(d.current)}
+          <dl class="stats">
+            <div><dt>Aguardando</dt><dd class="num">${d.waiting}</dd></div>
+            <div><dt>Chamadas registradas</dt><dd class="num">${d.calls}</dd></div>
+            <div><dt>Espera média até a chamada</dt><dd class="text">${duration(d.average_wait_ms)}</dd></div>
+            <div><dt>Próxima vez no ciclo</dt><dd class="text">${NEXT_TURN[d.next_turn] || '—'}</dd></div>
+          </dl>
+        </div>
+        <div class="queues">${queue(0, q.super)}${queue(1, q.priority)}${queue(2, q.conventional)}</div>`;
+
+      // Highlight the ticket only when it changes (the iframe is rebuilt whenever the data changes).
+      try {
+        const current = d.current && (d.current.ticket + d.current.called_at);
+        const last = sessionStorage.getItem('lastTicket');
+        if (current && last && current !== last) document.getElementById('ticket').classList.add('called');
+        if (current) sessionStorage.setItem('lastTicket', current);
+      } catch (e) {}
+    }
+
+    clock();
+    setInterval(clock, 1000);
+    render(DATA);
+  })();
+  </script>
+</body>
+</html>

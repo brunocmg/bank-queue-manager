@@ -1,0 +1,25 @@
+[project]
+name = "bank-queue-manager"
+version = "1.0.0"
+description = "Bank queue manager that follows Brazilian priority law, with a 2:1 anti-starvation cycle."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+dependencies = [
+    "streamlit>=1.50",
+    "psycopg[binary]>=3.2",
+    "psycopg-pool>=3.2",
+    "faker>=30",
+    "python-dotenv>=1.0",
+    "pandas>=2.2",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+include = ["bank_queue*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

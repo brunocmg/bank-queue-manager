@@ -1,4 +1,7 @@
-streamlit
-supabase
-python-dotenv
-faker
+# Exact versions used for development and for Streamlit Community Cloud.
+streamlit==1.68.0
+psycopg[binary]==3.3.9
+psycopg-pool==3.3.3
+Faker==40.63.0
+python-dotenv==1.2.4
+pandas==3.1.2

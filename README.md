@@ -1,59 +1,242 @@
-# Fila Bancária
+# Bank Queue Manager
 
-Sistema de gerenciamento de filas bancárias com prioridades legais (Leis 13.466/2017, 10.048/2000 e 12.764/2012), prioridade absoluta para 80+ e controle anti-inanição (ciclo 2:1 entre Prioridade Padrão e Convencional) desenvolvido em Python, Streamlit e Supabase (PostgreSQL).
+A bank queue manager that calls customers in the order required by Brazilian priority law and, with a 2:1 anti-starvation cycle, keeps conventional customers from waiting indefinitely. Tellers call and finish services from a web panel; a TV-style screen shows the current ticket and the three queues.
 
----
+University project for the <course unit name> course unit of the Software Engineering degree (UNIFACS, 2026.2), A3 assessment: bank queue management system with legal priorities.
 
-## 1. Configuração das Variáveis de Ambiente (.env)
+![Call panel during a demo](docs/assets/panel.png)
 
-Copie o arquivo de exemplo:
+Videos: [demo walkthrough](https://youtu.be/<id>) · [calling customers (GIF)](docs/assets/demo.gif) · Live app: [Streamlit Cloud](https://<app>.streamlit.app) · Slides: [PDF](docs/slides.pdf)
+
+[![tests](https://github.com/brunocmg/bank-queue-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/brunocmg/bank-queue-manager/actions/workflows/ci.yml)
+
+## Assignment
+
+The project specification asks for a bank queue system in Python that:
+
+- Splits customers into three levels: 80 years or older (Law 13.466/2017), standard priority (seniors 60-79, pregnant or nursing women, people with infants, people with disabilities, people with obesity, Law 10.048/2000, and autistic people, Law 12.764/2012) and conventional.
+- Keeps each level in a `collections.deque` (FIFO, O(1) at both ends).
+- Uses a scheduling rule that prevents starvation of the conventional queue.
+- Stores customers and calls in a PostgreSQL database.
+- Generates test customers with Faker and `random.choices` (15% 80+, 35% standard priority, 50% conventional).
+- Offers a Streamlit interface with a call panel and a teller console.
+
+### Change from the specification
+
+The specification suggests a 3:2:1 weighted round-robin across the three queues. Law 13.466/2017 gives people aged 80+ priority **over** the other priority groups, and a round-robin would make an 80+ customer wait behind standard-priority ones. The team therefore implemented:
+
+1. **80+: absolute priority.** Always called first, in arrival order. Calling them does not move the cycle below.
+2. **Standard priority and conventional: 2:1 cycle.** Up to 2 standard-priority calls, then 1 conventional call. An empty queue is skipped, so no call is wasted.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    UI["Streamlit app<br/>(app/)"] --> QM["QueueManager<br/>3 deques + cycle state"]
+    QM --> SCH["schedule_next()<br/>80+ first, then 2:1"]
+    QM --> REPO["PostgresRepository"]
+    REPO -- "SQL / functions" --> DB[("PostgreSQL on Neon<br/>call_customer · finish_service")]
+```
+
+| Layer | Folder | Responsibility |
+|---|---|---|
+| Interface | `app/`, `streamlit_app.py` | Home, call panel and database pages (in Portuguese) |
+| Domain | `bank_queue/core/` | `Customer`, `PriorityLevel`, `schedule_next()`, `QueueManager`. No database or Streamlit code |
+| Infrastructure | `bank_queue/infra/` | The only layer that talks to the database; returns domain objects |
+| Demo data | `bank_queue/demo/` | `CustomerFactory` (Faker, pt_BR) |
+| Database | `db/` | Rooms, tables, indexes and the `call_customer` / `finish_service` functions |
+
+Decisions worth knowing:
+
+- **Rooms.** Every customer and service belongs to a room. The public demo gives each visitor a room of their own (see [Public demo](#public-demo-one-room-per-visitor)); a real branch uses the single room `main`.
+- **One `QueueManager` per room.** In branch mode it is shared by every counter on the server (`st.cache_resource`), so the 2:1 cycle applies to the whole branch and not to each browser tab; in the demo it lives in the visitor's session. A lock serializes calls.
+- **Calls are transactions in PostgreSQL.** `call_customer` checks that the counter is free and that the customer is still waiting, marks them as in service and opens the service row in one function. Two counters cannot call the same customer, and a unique partial index allows only one open service per counter in each room, even with several app servers.
+- **If the database rejects a call**, the customer goes back to the front of their queue and the cycle counters are restored.
+- **The connection string never leaves the server** (`.env` locally, *Secrets* on Streamlit Cloud).
+
+More detail in [docs/architecture.md](docs/architecture.md).
+
+### Public demo: one room per visitor
+
+A public link with a shared database has two problems: anyone can empty or flood the queue, and one visitor's test changes what the next one sees. A password would fix that, but then nobody could try the app.
+
+So in demo mode (the default, `APP_MODE=demo`):
+
+1. When someone opens the app, it creates a **room** for that browser session in the database and fills it with **100 customers** that arrived over the last hour.
+2. The visitor calls, finishes, generates and resets freely, but every query and SQL function is filtered by the room, so nobody sees or changes another visitor's queue. Each room has its own ticket numbers and its own counters.
+3. **Reloading the page (F5) starts a new Streamlit session, and so a new room with 100 customers.**
+4. Rooms idle for more than 2 hours are deleted (with their customers and services), and at most 200 demo rooms are kept, so the database does not grow. A room can hold at most 300 waiting customers.
+
+For a real branch, set `APP_MODE=branch`: everybody shares the room `main`, and `OPERATOR_PASSWORD`, if set, is required before calling, finishing or changing data.
+
+### Why Neon instead of Supabase
+
+The version presented in class used Supabase ([original/](original/)). For a portfolio demo that people open weeks later, that was a problem: at the time of writing, Supabase's free plan **pauses a project after about a week without activity**, and it stays offline until someone restores it from the dashboard. Neon's free plan also suspends an idle database, but only the compute, and it **resumes by itself on the next connection** after a short delay. The connection pool checks each connection before using it, so the first visitor after a pause gets a working page instead of an error.
+
+The switch only touched `bank_queue/infra/` and `db/`. The scheduling rule, the queue manager and the pages did not change, which is what the Repository layer is for.
+
+## Stack
+
+| Component | Version | Role |
+|---|---|---|
+| Python | 3.12 (CI) | Language |
+| Streamlit | 1.68.0 | Web interface |
+| PostgreSQL (Neon) | 17 | Database |
+| psycopg / psycopg-pool | 3.3.9 / 3.3.3 | Database driver and connection pool |
+| pandas | 3.1.2 | Tables on the database page |
+| Faker | 40.63.0 | Demo customers (pt_BR) |
+| pytest | 9.2.0 | Tests |
+| GitHub Actions | - | Runs the tests against PostgreSQL 17 on every push |
+
+## Features
+
+| Page | What it does |
+|---|---|
+| Home | Customers waiting per level, number of calls, explanation of the call order |
+| Call panel | Current ticket, the three queues, average wait and the next turn of the cycle, refreshed every 5 s. Pick a counter and use **Chamar próximo** / **Finalizar atendimento** |
+| Database | Customer and service tables (CPF masked), generate demo customers, restart the demo (back to 100) |
+
+| Home | Call panel | Database |
+|---|---|---|
+| ![Home](docs/assets/home.png) | ![Call panel](docs/assets/panel.png) | ![Database](docs/assets/database.png) |
+
+The public demo has no password: each visitor works in their own room (see [Public demo](#public-demo-one-room-per-visitor)).
+
+## How to run
+
+1. Create a free project on [Neon](https://neon.tech) and copy the **pooled** connection string (Dashboard → Connect).
+2. Copy `.env.example` to `.env` and set `DATABASE_URL`.
+3. Install, create the tables and start:
+
 ```bash
-cp .env.example .env
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
+python scripts/init_db.py
+streamlit run streamlit_app.py
 ```
 
-Preencha o `.env` com o endereço do projeto (terminando em `.supabase.co`) e a **chave secreta** do Supabase (*Project Settings → API Keys → Secret keys*, começa com `sb_secret_`):
-```env
-SUPABASE_URL=https://<seu-projeto>.supabase.co
-SUPABASE_KEY=sb_secret_...
-```
+If a later version changes `db/schema.sql`, recreate the database with `python scripts/init_db.py --reset` (deletes all data).
 
-> A chave secreta ignora o RLS, por isso **nunca** a coloque no README, em commits ou em código que rode no navegador. O Streamlit roda no servidor, então ela fica protegida no `.env` (local) ou em *Secrets* (Streamlit Cloud). Desde a migration `20261107150000_seguranca_e_atendimentos.sql`, a chave pública (`sb_publishable_`) não acessa mais as tabelas da fila.
+In demo mode the app fills each visitor's room by itself. In branch mode (`APP_MODE=branch`), add customers to the shared room with `python scripts/seed_customers.py 50`.
 
-### Banco de dados
-Projeto novo: rode `supabase/setup_supabase.sql` no *SQL Editor* do Supabase.
-Projeto já existente: rode só `supabase/migrations/20261107150000_seguranca_e_atendimentos.sql`.
+Any PostgreSQL 13+ works; Neon is only what the public demo uses.
 
----
+**Streamlit Community Cloud:** main file `streamlit_app.py`, Python 3.12, and `DATABASE_URL` in *Secrets* (plus `APP_MODE` and `OPERATOR_PASSWORD` for branch mode).
 
-## 2. Instalação e Execução
+## Tests
 
-### Instalar dependências
 ```bash
-pip install -r requirements.txt
+pytest
 ```
 
-### Gerar dados de teste (Faker)
-Para simular clientes na fila com a distribuição estocástica do projeto (15% Superprioridade, 35% Prioridade Padrão, 50% Convencional):
-```bash
-# Gera 20 clientes por padrão
-python gerar_clientes.py
+35 tests. 25 run in memory (scheduling rule, queue manager with a fake repository, customer factory). 10 run the SQL functions and the rooms against a real PostgreSQL in a throwaway schema; set `TEST_DATABASE_URL` to enable them locally. CI runs all 35 against PostgreSQL 17.
 
-# Ou especifique a quantidade desejada (ex: 50 clientes)
-python gerar_clientes.py 50
+| Scenario | Expected result |
+|---|---|
+| 4 people 80+, 3 standard, 3 conventional | 80+, 80+, 80+, 80+, standard, standard, conventional |
+| An 80+ customer arrives mid-cycle | Called next; the cycle resumes where it stopped |
+| 100 standard-priority customers and 1 conventional | The conventional customer is the 3rd call |
+| 200 random queues (priority peak) | After the 80+ queue empties, never more than 2 calls in a row without a conventional one |
+| Database rejects a call | Customer returns to the front of the queue, counters restored |
+| Two counters call the same customer | The second call fails |
+| A counter calls while still serving someone | Refused until the service is finished |
+| Customers inserted out of order | Loaded in arrival order; only waiting customers |
+| Two demo rooms | Neither sees, calls or deletes the other's customers; counter 1 can be busy in both |
+| Room idle for 3 hours | Deleted by the cleanup; the `main` room never is |
+
+## Results
+
+Simulation with 500 customers waiting at the same time (the worst case for starvation), 20 random seeds per scenario, comparing the 2:1 cycle with a strict priority queue (always serve the highest level first). Positions are call numbers; lower is better. Run it with `python scripts/simulate.py`.
+
+| Arrival mix (80+/standard/conventional) | Rule | 1st conventional called at | Avg. conventional position | Avg. standard position | Longest run without a conventional call* |
+|---|---|---|---|---|---|
+| 15/35/50 (project) | Strict priority | 253 | 376 | 165 | 190 |
+| 15/35/50 (project) | **80+ first + 2:1** | **80** | **346** | 208 | **3** |
+| 15/70/15 (priority peak) | Strict priority | 424 | 462 | 250 | 366 |
+| 15/70/15 (priority peak) | **80+ first + 2:1** | **80** | **194** | 310 | **3** |
+
+\* After the 80+ queue is empty; worst value over the 20 runs. The 3 counts the gap between call numbers, so at most 2 calls go to others in between.
+
+## Analysis
+
+- **Starvation is bounded.** Once nobody aged 80+ is waiting, a conventional customer is called at least every 3 calls, whatever the size of the priority queue. Under strict priority the same customer waited behind up to 366 calls.
+- **The first conventional call (~80) is the 80+ queue.** 80+ customers have absolute priority by design, so a conventional customer waits for all of them.
+- **The cost falls on standard priority, and it is moderate.** In the project mix their average position goes from 165 to 208; in a priority peak, from 250 to 310. They are still called twice as often as conventional customers.
+- **The cycle matters most at peaks.** With 70% standard-priority arrivals, the average conventional position drops from 462 to 194.
+
+## Limitations
+
+- The simulation places all 500 customers in the queue at once; it does not model arrivals over time or service duration.
+- The 2:1 cycle state lives in memory. If the app restarts, the cycle restarts at its first step (the queues themselves are in the database).
+- The demo has no login. In branch mode, `OPERATOR_PASSWORD` is a single password shared by every counter.
+- A demo room lives only as long as the browser session: closing or reloading the tab starts over (by design).
+- While a visitor keeps the call panel open, it reads the database every 5 s, which keeps the Neon compute awake.
+- An 80+ peak still delays everyone else. That follows the law, but there is no upper limit.
+- After Neon suspends the database, the first request takes a little longer while it resumes.
+
+## Future work
+
+- Persist the cycle state in the database.
+- Individual operator login and an audit of who called whom.
+- A ticket kiosk or mobile page for customers to join the queue.
+- Simulate arrivals over time and report wait in minutes per level.
+
+## What changed after the presentation
+
+The version presented in class is kept unchanged in [original/](original/), with its own README in Portuguese. This version:
+
+- Translates the code, folders and documentation to English. The interface stays in Portuguese because it is meant for Brazilian bank branches.
+- Moves from Supabase to Neon (see [Why Neon instead of Supabase](#why-neon-instead-of-supabase)) and from the Supabase SDK to plain SQL with psycopg.
+- Reorganizes the code into layers (`core`, `infra`, `app`) so the pages no longer query the database directly.
+- Replaces the operator password of the public demo with one room per visitor (100 customers, reset on F5).
+- Adds the missing customer statuses, sequential ticket numbers, the one-open-service-per-counter index and the average wait computed in SQL.
+- Adds integration tests for the SQL functions, CI on GitHub Actions and the simulation script.
+
+## Repository structure
+
+```
+.
+├── README.md
+├── streamlit_app.py        entry point
+├── app/                    Streamlit pages, labels (pt-BR), static/panel.html
+├── bank_queue/
+│   ├── core/               models.py, scheduler.py, queue_manager.py
+│   ├── infra/              db.py, repository.py
+│   └── demo/               customer_factory.py
+├── db/                     schema.sql, seed.sql
+├── scripts/                init_db.py, seed_customers.py, simulate.py
+├── tests/                  unit tests + integration/ (PostgreSQL)
+├── docs/
+│   ├── architecture.md
+│   ├── ai-usage.md
+│   ├── report-pt-BR.pdf    (group report, in Portuguese)
+│   ├── slides.pdf
+│   └── assets/             screenshots and GIF
+└── original/               version presented in class (Supabase, Portuguese)
 ```
 
-### Iniciar o painel Streamlit
-```bash
-streamlit run app.py
-```
+## Documentation
 
-O app tem três páginas no menu lateral:
-- **Início** (`views/inicio.py`): resumo da fila e a ordem de chamada.
-- **Painel de atendimento** (`views/painel.py` + `views/painel.html`): senha atual, as três filas e indicadores, atualizados a cada 5 s. Depois de clicar em **Iniciar atendimento** e digitar a senha de operador na barra lateral (`DASHBOARD_SENHA` no `.env` ou em *Secrets*), escolha o guichê e use:
-  - **Chamar próximo**: aplica a regra (80+ primeiro, depois 2:1), marca o cliente como `em_atendimento` e grava a linha em `atendimentos`.
-  - **Finalizar atendimento**: fecha o atendimento aberto do guichê (`data_finalizado`) e marca o cliente como `atendido`.
-- **Banco de dados** (`views/banco.py`): mostra as tabelas e permite **gerar clientes de demonstração** e **apagar todos os dados** (com confirmação e senha de operador).
+- [Architecture](docs/architecture.md)
+- [Group report (Portuguese)](docs/report-pt-BR.pdf)
+- [AI assistance](docs/ai-usage.md)
+- Slides: [PDF](docs/slides.pdf)
 
-Um guichê só chama o próximo depois de finalizar o atual, e dois guichês não conseguem chamar o mesmo cliente (as funções SQL rodam numa transação).
+## Authors
 
-No **Streamlit Community Cloud**, use `app.py` como *Main file* e cadastre `SUPABASE_URL`, `SUPABASE_KEY` (secreta) e `DASHBOARD_SENHA` em *Secrets*. O painel fica visível para quem tiver o link; só os botões de atendimento exigem a senha.
+- Alexandre Mascarenhas
+- Bruno Da Silva
+- Bruno Gomes
+- Cauã Praxedes
+- Diogo Messias
+- Gustavo Ventura
+- Tayná Muniz
+
+Originally developed in [Cauapm/A3---Sergio](https://github.com/Cauapm/A3---Sergio). This repository, the translation and the move to Neon are maintained by Bruno Gomes.
+
+## Notes
+
+- All customer names and CPFs are fake, generated with Faker.
+- `DATABASE_URL` must stay on the server (`.env` locally, *Secrets* on Streamlit Cloud). Never commit it.
+- The public demo uses its own Neon database with demo data only. Each visitor gets a throwaway room.
+- This project used an LLM as a guide; see [docs/ai-usage.md](docs/ai-usage.md).

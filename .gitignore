@@ -1,21 +1,18 @@
 # Environment variables
 .env
 *.env
+!.env.example
 .streamlit/secrets.toml
 
 # Python
 __pycache__/
 *.py[cod]
-*$py.class
+*.egg-info/
+.pytest_cache/
 .venv/
 venv/
-env/
-
-# Supabase CLI local
-supabase/.branches/
-supabase/.temp/
 
 # IDE / System
 .vscode/
 .idea/
-.remember/
+.DS_Store
