@@ -20,7 +20,7 @@ After the presentation, Bruno Gomes used an AI coding assistant (Claude Code) to
 - Code review of the original version, which found the issues listed in "What changed after the presentation" in the README.
 - Translation of the code and docs to English and the new folder structure.
 - The move from Supabase to Neon (psycopg repository and `db/schema.sql`).
-- The public demo with one database room per visitor.
+- The public demo with one database room per visitor, the 2:1 cycle stored in the database and the idle pause of the call panel.
 - The integration tests, the CI workflow and `scripts/simulate.py`.
 - Drafts of the README, `docs/architecture.md` and this file.
 

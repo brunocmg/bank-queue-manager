@@ -15,11 +15,13 @@ sequenceDiagram
     P->>M: sync(keep_cycle=True)  [under lock]
     M->>R: list_waiting()
     R->>D: SELECT ... WHERE room = ? AND status = 'waiting' ORDER BY arrived_at, ticket
+    M->>R: cycle_position()
+    R->>D: SELECT cycle_step, cycle_count FROM rooms
     P->>M: call_next(counter=2)
     M->>M: schedule_next(): 80+ first, else 2:1 cycle
-    M->>R: call_customer(id, 2)
-    R->>D: SELECT call_customer(room, id, 2)
-    alt counter busy or customer already called
+    M->>R: call_customer(id, 2, cycle_before, cycle_after)
+    R->>D: SELECT call_customer(room, id, 2, before..., after...)
+    alt counter busy, customer already called or cycle moved meanwhile
         D-->>R: RAISE EXCEPTION
         R-->>M: QueueError
         M->>M: put customer back, restore counters
@@ -39,14 +41,15 @@ sequenceDiagram
 | `bank_queue/demo` | `core`, Faker | database, Streamlit |
 | `app` | everything above | SQL |
 
-`QueueManager` receives its repository in the constructor and only uses two methods (`list_waiting`, `call_customer`), described by the `QueueRepository` protocol. The unit tests pass an in-memory fake; the app passes `PostgresRepository`.
+`QueueManager` receives its repository in the constructor and only uses `list_waiting` and `call_customer` (the `QueueRepository` protocol). A repository that also stores the cycle (`persists_cycle = True`, the `CycleRepository` protocol) adds `cycle_position` and receives the cycle before and after each call. The unit tests use in-memory fakes of both; the app uses `PostgresRepository`.
 
 ## Where each rule is enforced
 
 | Rule | Enforced in |
 |---|---|
 | 80+ first, 2:1 cycle, FIFO inside each level | `core/scheduler.py` |
-| Cycle position survives panel refreshes | `QueueManager.sync(keep_cycle=True)`; one manager per room (server-wide in branch mode, per session in demo mode) |
+| Cycle position survives refreshes, restarts and several servers | stored in `rooms.cycle_step` / `rooms.cycle_count`, read on every `sync()` and saved by `call_customer()` in the same transaction |
+| Two counters cannot act on a stale cycle | `call_customer()` only moves the cycle if it still has the position the app read (optimistic check) |
 | A customer is called only once | `call_customer()` updates only rows still `waiting` |
 | A counter serves one customer at a time | `call_customer()` check + unique partial index `services_one_open_per_counter` on `(room, counter)` |
 | Calls are atomic | each SQL function runs in a single transaction |
@@ -62,6 +65,13 @@ erDiagram
     priority_levels ||--o{ priority_reasons : has
     priority_levels ||--o{ customers : classifies
     customers ||--o{ services : "is called in"
+
+    rooms {
+        varchar id PK "main or demo-<random>"
+        smallint cycle_step "0 = standard priority, 1 = conventional"
+        smallint cycle_count "calls made in this step"
+        timestamptz last_seen_at
+    }
 
     customers {
         uuid id PK
@@ -95,6 +105,7 @@ Status changes only through the SQL functions: `waiting → in_service` (`call_c
 | Reload (F5) | new session, new room with 100 customers | same data |
 | Password | none | `OPERATOR_PASSWORD`, if set |
 | Cleanup | rooms idle > 2 h deleted; the open panel keeps its room alive | never deleted |
+| Panel refresh | every 5 s, paused after 15 min without interaction | every 5 s, never paused (TV screen) |
 
 ## Neon specifics
 

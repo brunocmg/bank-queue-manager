@@ -6,6 +6,8 @@ University project for the <course unit name> course unit of the Software Engine
 
 ![Call panel during a demo](docs/assets/panel.png)
 
+[Leia em português](README.pt-BR.md)
+
 Videos: [demo walkthrough](https://youtu.be/<id>) · [calling customers (GIF)](docs/assets/demo.gif) · Live app: [Streamlit Cloud](https://<app>.streamlit.app) · Slides: [PDF](docs/slides.pdf)
 
 [![tests](https://github.com/brunocmg/bank-queue-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/brunocmg/bank-queue-manager/actions/workflows/ci.yml)
@@ -32,10 +34,10 @@ The specification suggests a 3:2:1 weighted round-robin across the three queues.
 
 ```mermaid
 flowchart LR
-    UI["Streamlit app<br/>(app/)"] --> QM["QueueManager<br/>3 deques + cycle state"]
+    UI["Streamlit app<br/>(app/)"] --> QM["QueueManager<br/>3 deques"]
     QM --> SCH["schedule_next()<br/>80+ first, then 2:1"]
     QM --> REPO["PostgresRepository"]
-    REPO -- "SQL / functions" --> DB[("PostgreSQL on Neon<br/>call_customer · finish_service")]
+    REPO -- "SQL / functions" --> DB[("PostgreSQL on Neon<br/>queues · 2:1 cycle position<br/>call_customer · finish_service")]
 ```
 
 | Layer | Folder | Responsibility |
@@ -49,8 +51,9 @@ flowchart LR
 Decisions worth knowing:
 
 - **Rooms.** Every customer and service belongs to a room. The public demo gives each visitor a room of their own (see [Public demo](#public-demo-one-room-per-visitor)); a real branch uses the single room `main`.
-- **One `QueueManager` per room.** In branch mode it is shared by every counter on the server (`st.cache_resource`), so the 2:1 cycle applies to the whole branch and not to each browser tab; in the demo it lives in the visitor's session. A lock serializes calls.
-- **Calls are transactions in PostgreSQL.** `call_customer` checks that the counter is free and that the customer is still waiting, marks them as in service and opens the service row in one function. Two counters cannot call the same customer, and a unique partial index allows only one open service per counter in each room, even with several app servers.
+- **The 2:1 cycle position is stored in the database**, in the room. `QueueManager` reads it on every sync and saves the new position in the same transaction as the call, so the cycle survives app restarts and redeploys and is shared by every counter and server.
+- **Calls are transactions in PostgreSQL.** `call_customer` checks that the counter is free and that the customer is still waiting, marks them as in service, moves the cycle and opens the service row in one function. Two counters cannot call the same customer, and a unique partial index allows only one open service per counter in each room, even with several app servers.
+- **Optimistic check on the cycle.** The app sends the position it read and the new one; if another counter moved the cycle in between, the database refuses the call and the teller just clicks again.
 - **If the database rejects a call**, the customer goes back to the front of their queue and the cycle counters are restored.
 - **The connection string never leaves the server** (`.env` locally, *Secrets* on Streamlit Cloud).
 
@@ -66,6 +69,7 @@ So in demo mode (the default, `APP_MODE=demo`):
 2. The visitor calls, finishes, generates and resets freely, but every query and SQL function is filtered by the room, so nobody sees or changes another visitor's queue. Each room has its own ticket numbers and its own counters.
 3. **Reloading the page (F5) starts a new Streamlit session, and so a new room with 100 customers.**
 4. Rooms idle for more than 2 hours are deleted (with their customers and services), and at most 200 demo rooms are kept, so the database does not grow. A room can hold at most 300 waiting customers.
+5. The call panel stops refreshing after 15 minutes without interaction (a **Retomar** button brings it back), so a forgotten tab does not keep querying the database and keep Neon awake.
 
 For a real branch, set `APP_MODE=branch`: everybody shares the room `main`, and `OPERATOR_PASSWORD`, if set, is required before calling, finishing or changing data.
 
@@ -93,7 +97,7 @@ The switch only touched `bank_queue/infra/` and `db/`. The scheduling rule, the 
 | Page | What it does |
 |---|---|
 | Home | Customers waiting per level, number of calls, explanation of the call order |
-| Call panel | Current ticket, the three queues, average wait and the next turn of the cycle, refreshed every 5 s. Pick a counter and use **Chamar próximo** / **Finalizar atendimento** |
+| Call panel | Current ticket, the three queues, average wait and the next turn of the cycle, refreshed every 5 s (paused after 15 min idle in the demo). Pick a counter and use **Chamar próximo** / **Finalizar atendimento** |
 | Database | Customer and service tables (CPF masked), generate demo customers, restart the demo (back to 100) |
 
 | Home | Call panel | Database |
@@ -115,7 +119,7 @@ python scripts/init_db.py
 streamlit run streamlit_app.py
 ```
 
-If a later version changes `db/schema.sql`, recreate the database with `python scripts/init_db.py --reset` (deletes all data).
+`init_db.py` is safe to run again after updating the code: it adds what is missing and keeps the data. If it ever fails on an old database, `python scripts/init_db.py --reset` drops and recreates everything (deletes all data).
 
 In demo mode the app fills each visitor's room by itself. In branch mode (`APP_MODE=branch`), add customers to the shared room with `python scripts/seed_customers.py 50`.
 
@@ -129,7 +133,7 @@ Any PostgreSQL 13+ works; Neon is only what the public demo uses.
 pytest
 ```
 
-35 tests. 25 run in memory (scheduling rule, queue manager with a fake repository, customer factory). 10 run the SQL functions and the rooms against a real PostgreSQL in a throwaway schema; set `TEST_DATABASE_URL` to enable them locally. CI runs all 35 against PostgreSQL 17.
+41 tests. 28 run in memory (scheduling rule, queue manager with fake repositories, customer factory). 13 run the SQL functions, the rooms and the stored cycle against a real PostgreSQL in a throwaway schema; set `TEST_DATABASE_URL` to enable them locally. CI runs all 41 against PostgreSQL 17.
 
 | Scenario | Expected result |
 |---|---|
@@ -143,6 +147,8 @@ pytest
 | Customers inserted out of order | Loaded in arrival order; only waiting customers |
 | Two demo rooms | Neither sees, calls or deletes the other's customers; counter 1 can be busy in both |
 | Room idle for 3 hours | Deleted by the cleanup; the `main` room never is |
+| App restarts after 2 standard-priority calls | The next call is the conventional customer (cycle read from the database) |
+| Two servers call with the same stale cycle | The second call is refused and rolled back |
 
 ## Results
 
@@ -167,16 +173,14 @@ Simulation with 500 customers waiting at the same time (the worst case for starv
 ## Limitations
 
 - The simulation places all 500 customers in the queue at once; it does not model arrivals over time or service duration.
-- The 2:1 cycle state lives in memory. If the app restarts, the cycle restarts at its first step (the queues themselves are in the database).
 - The demo has no login. In branch mode, `OPERATOR_PASSWORD` is a single password shared by every counter.
 - A demo room lives only as long as the browser session: closing or reloading the tab starts over (by design).
-- While a visitor keeps the call panel open, it reads the database every 5 s, which keeps the Neon compute awake.
+- While a visitor interacts with the call panel it reads the database every 5 s, which keeps the Neon compute awake (at most 15 minutes after the last click).
 - An 80+ peak still delays everyone else. That follows the law, but there is no upper limit.
 - After Neon suspends the database, the first request takes a little longer while it resumes.
 
 ## Future work
 
-- Persist the cycle state in the database.
 - Individual operator login and an audit of who called whom.
 - A ticket kiosk or mobile page for customers to join the queue.
 - Simulate arrivals over time and report wait in minutes per level.
@@ -189,6 +193,7 @@ The version presented in class is kept unchanged in [original/](original/), with
 - Moves from Supabase to Neon (see [Why Neon instead of Supabase](#why-neon-instead-of-supabase)) and from the Supabase SDK to plain SQL with psycopg.
 - Reorganizes the code into layers (`core`, `infra`, `app`) so the pages no longer query the database directly.
 - Replaces the operator password of the public demo with one room per visitor (100 customers, reset on F5).
+- Stores the 2:1 cycle position in the database, so it survives restarts and is shared by every server.
 - Adds the missing customer statuses, sequential ticket numbers, the one-open-service-per-counter index and the average wait computed in SQL.
 - Adds integration tests for the SQL functions, CI on GitHub Actions and the simulation script.
 
@@ -197,13 +202,14 @@ The version presented in class is kept unchanged in [original/](original/), with
 ```
 .
 ├── README.md
+├── README.pt-BR.md
 ├── streamlit_app.py        entry point
 ├── app/                    Streamlit pages, labels (pt-BR), static/panel.html
 ├── bank_queue/
 │   ├── core/               models.py, scheduler.py, queue_manager.py
 │   ├── infra/              db.py, repository.py
 │   └── demo/               customer_factory.py
-├── db/                     schema.sql, seed.sql
+├── db/                     schema.sql, seed.sql, reset.sql
 ├── scripts/                init_db.py, seed_customers.py, simulate.py
 ├── tests/                  unit tests + integration/ (PostgreSQL)
 ├── docs/
