@@ -8,7 +8,7 @@ University project for the Programming of computational solutions course unit (U
 
 [Leia em português](README.pt-BR.md)
 
-Videos: [demo walkthrough](https://youtu.be/<id>) · [calling customers (GIF)](docs/assets/en/demo.gif) · Live app: [Streamlit Cloud](https://<app>.streamlit.app/?lang=en) · Slides: [PDF](docs/en/slides.pdf)
+Videos: [demo walkthrough](https://youtu.be/<id>) · [calling customers (GIF)](docs/assets/en/demo.gif) · Live app: [Streamlit Cloud](https://bank-queue-manager.streamlit.app/?lang=en) · Slides: [PDF](docs/en/slides.pdf)
 
 [![tests](https://github.com/brunocmg/bank-queue-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/brunocmg/bank-queue-manager/actions/workflows/ci.yml)
 
@@ -57,7 +57,7 @@ Decisions worth knowing:
 - **If the database rejects a call**, the customer goes back to the front of their queue and the cycle counters are restored.
 - **The connection string never leaves the server** (`.env` locally, *Secrets* on Streamlit Cloud).
 
-More detail in [docs/architecture.md](docs/architecture.md).
+Class diagram: [docs/en/class-diagram.png](docs/en/class-diagram.png). More detail in [docs/architecture.md](docs/architecture.md).
 
 ### Public demo: one room per visitor
 
@@ -216,7 +216,6 @@ The version presented in class is kept unchanged in [original-submission/](origi
 ├── tests/                  unit tests + integration/ (PostgreSQL)
 ├── docs/
 │   ├── architecture.md
-│   ├── ai-usage.md
 │   ├── en/                 report, slides and class diagram (English)
 │   ├── pt/                 report, slides and class diagram (Portuguese)
 │   └── assets/en, assets/pt  screenshots and GIF in each language
@@ -226,8 +225,7 @@ The version presented in class is kept unchanged in [original-submission/](origi
 ## Documentation
 
 - [Architecture](docs/architecture.md)
-- [Report](docs/en/report.pdf) · [Slides](docs/en/slides.pdf) · [Class diagram](docs/en/class-diagram.drawio)
-- [AI assistance](docs/ai-usage.md)
+- [Report](docs/en/report.pdf) ([.docx](docs/en/report.docx)) · [Slides](docs/en/slides.pdf) ([.pptx](docs/en/slides.pptx)) · [Class diagram](docs/en/class-diagram.png) ([.drawio](docs/en/class-diagram.drawio))
 - Original submission (Portuguese): [report](original-submission/Documentação/Relatório%20Técnico%20-%20Sistema%20de%20Gerenciamento%20de%20Filas%20Bancárias%202.0.pdf) · [slides](original-submission/Documentação/Projeto_A3_Filas_Bancarias%20-%202.0.pptx) · [class diagram](original-submission/Documentação/Diagrama%20de%20sergio.drawio) · [assignment](original-submission/Documentação/A3%20-%20sergio.pdf)
 
 ## Authors
@@ -247,4 +245,4 @@ Originally developed in [Cauapm/A3---Sergio](https://github.com/Cauapm/A3---Serg
 - All customer names and CPFs are fake, generated with Faker.
 - `DATABASE_URL` must stay on the server (`.env` locally, *Secrets* on Streamlit Cloud). Never commit it.
 - The public demo uses its own Neon database with demo data only. Each visitor gets a throwaway room.
-- This project used an LLM as a guide; see [docs/ai-usage.md](docs/ai-usage.md).
+- Licensed under the [MIT License](LICENSE).
