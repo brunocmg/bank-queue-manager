@@ -31,6 +31,11 @@ CREATE TABLE IF NOT EXISTS rooms (
     last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Position of the 2:1 cycle (step 0 = standard priority, 1 = conventional; count = calls
+-- made in this step). Stored so the cycle survives app restarts and is shared by servers.
+ALTER TABLE rooms ADD COLUMN IF NOT EXISTS cycle_step  SMALLINT NOT NULL DEFAULT 0 CHECK (cycle_step IN (0, 1));
+ALTER TABLE rooms ADD COLUMN IF NOT EXISTS cycle_count SMALLINT NOT NULL DEFAULT 0 CHECK (cycle_count >= 0);
+
 CREATE TABLE IF NOT EXISTS customers (
     id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     room           VARCHAR(40) NOT NULL REFERENCES rooms (id) ON DELETE CASCADE,
@@ -68,9 +73,18 @@ CREATE UNIQUE INDEX IF NOT EXISTS services_one_open_per_counter
 
 CREATE INDEX IF NOT EXISTS services_room_called_at_idx ON services (room, called_at DESC);
 
--- Call a customer: mark as in service and open the service row in one transaction.
--- Fails if the counter is busy or if the customer is no longer waiting in this room.
-CREATE OR REPLACE FUNCTION call_customer(p_room VARCHAR, p_customer_id UUID, p_counter INT)
+-- Earlier versions of call_customer (replaced by the one below).
+DROP FUNCTION IF EXISTS call_customer(UUID, INT);
+DROP FUNCTION IF EXISTS call_customer(VARCHAR, UUID, INT);
+
+-- Call a customer: mark as in service, save the new cycle position and open the service
+-- row, all in one transaction. Fails if the counter is busy, if the customer is no longer
+-- waiting in this room, or if the cycle moved since the app read it (another counter or
+-- server called someone in between); the app then reloads and tries again.
+CREATE OR REPLACE FUNCTION call_customer(
+    p_room VARCHAR, p_customer_id UUID, p_counter INT,
+    p_step_before INT, p_count_before INT, p_step_after INT, p_count_after INT
+)
 RETURNS services
 LANGUAGE plpgsql
 AS $$
@@ -86,6 +100,12 @@ BEGIN
      WHERE id = p_customer_id AND room = p_room AND status = 'waiting';
     IF NOT FOUND THEN
         RAISE EXCEPTION 'Este cliente já foi chamado por outro guichê.';
+    END IF;
+
+    UPDATE rooms SET cycle_step = p_step_after, cycle_count = p_count_after
+     WHERE id = p_room AND cycle_step = p_step_before AND cycle_count = p_count_before;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'A fila mudou enquanto você chamava. Tente de novo.';
     END IF;
 
     INSERT INTO services (room, customer_id, counter)

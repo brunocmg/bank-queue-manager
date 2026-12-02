@@ -85,6 +85,8 @@ def cleanup_rooms(pool: ConnectionPool, max_idle_minutes: int = 120, max_rooms: 
 
 
 class PostgresRepository:
+    persists_cycle = True  # QueueManager reads and saves the 2:1 position through this repository
+
     def __init__(self, pool: ConnectionPool, room: str = MAIN_ROOM):
         self._pool = pool
         self.room = room
@@ -118,8 +120,26 @@ class PostgresRepository:
         )
         return [_customer(r) for r in rows]
 
-    def call_customer(self, customer_id: str, counter: int) -> None:
-        self._call_function("SELECT call_customer(%s, %s, %s)", (customer_id, int(counter)))
+    def cycle_position(self) -> tuple[int, int]:
+        """(step, count) of the room's 2:1 cycle."""
+        rows = self._fetch("SELECT cycle_step, cycle_count FROM rooms WHERE id = %(room)s", {})
+        return (rows[0]["cycle_step"], rows[0]["cycle_count"]) if rows else (0, 0)
+
+    def call_customer(
+        self,
+        customer_id: str,
+        counter: int,
+        cycle_before: tuple[int, int] | None = None,
+        cycle_after: tuple[int, int] | None = None,
+    ) -> None:
+        """Record the call and move the cycle from cycle_before to cycle_after in one
+        transaction. Without them the cycle is left where it is."""
+        if cycle_before is None or cycle_after is None:
+            cycle_before = cycle_after = self.cycle_position()
+        self._call_function(
+            "SELECT call_customer(%s, %s, %s, %s, %s, %s, %s)",
+            (customer_id, int(counter), *cycle_before, *cycle_after),
+        )
 
     def finish_service(self, counter: int) -> None:
         self._call_function("SELECT finish_service(%s, %s)", (int(counter),))
@@ -153,9 +173,10 @@ class PostgresRepository:
         return [_customer(r) for r in rows]
 
     def delete_all(self) -> None:
-        """Remove every customer and service of this room; tickets restart at 1."""
-        with self._pool.connection() as conn:
+        """Remove every customer and service of this room; tickets and the 2:1 cycle restart."""
+        with self._pool.connection() as conn, conn.transaction():
             conn.execute("DELETE FROM customers WHERE room = %s", (self.room,))
+            conn.execute("UPDATE rooms SET cycle_step = 0, cycle_count = 0 WHERE id = %s", (self.room,))
 
     # -------------------------------------------------------------- services
     _SERVICE_SELECT = (

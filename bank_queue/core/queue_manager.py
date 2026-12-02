@@ -18,6 +18,21 @@ class QueueRepository(Protocol):
     def call_customer(self, customer_id: str, counter: int) -> object: ...
 
 
+class CycleRepository(QueueRepository, Protocol):
+    """A repository that also stores the 2:1 cycle position (persists_cycle = True).
+    The manager then reads the position on every sync and saves it with every call,
+    so the cycle survives restarts and is shared by every server."""
+
+    persists_cycle: bool
+
+    def cycle_position(self) -> tuple[int, int]: ...
+
+    def call_customer(
+        self, customer_id: str, counter: int,
+        cycle_before: tuple[int, int] | None = None, cycle_after: tuple[int, int] | None = None,
+    ) -> object: ...
+
+
 class QueueManager:
     """Holds one FIFO deque per priority level and decides who is called next.
 
@@ -50,10 +65,20 @@ class QueueManager:
             self._step, self._count = 0, 0
 
     def sync(self, keep_cycle: bool = False) -> None:
-        """Reload the waiting customers from the repository."""
+        """Reload the waiting customers from the repository.
+
+        If the repository stores the cycle (persists_cycle), the position always comes
+        from it and keep_cycle has no effect; otherwise keep_cycle decides whether the
+        in-memory position is kept or restarted."""
         if self._repository is None:
             raise RuntimeError("QueueManager has no repository to sync from.")
         self.load(self._repository.list_waiting(), keep_cycle=keep_cycle)
+        if self._persists_cycle:
+            self._step, self._count = self._repository.cycle_position()
+
+    @property
+    def _persists_cycle(self) -> bool:
+        return bool(getattr(self._repository, "persists_cycle", False))
 
     def add(self, customer: Customer) -> None:
         """Append a customer to the end of its queue (in memory only)."""
@@ -77,7 +102,12 @@ class QueueManager:
 
         if self._repository is not None and counter is not None:
             try:
-                self._repository.call_customer(customer.id, counter)
+                if self._persists_cycle:
+                    self._repository.call_customer(
+                        customer.id, counter, cycle_before=previous, cycle_after=(self._step, self._count)
+                    )
+                else:
+                    self._repository.call_customer(customer.id, counter)
             except Exception:
                 self._step, self._count = previous
                 source.appendleft(customer)

@@ -36,6 +36,27 @@ class FakeRepository:
         self.waiting = [c for c in self.waiting if c.id != customer_id]
 
 
+class FakeCycleRepository(FakeRepository):
+    """Also stores the 2:1 position, like PostgresRepository, and rejects a call whose
+    cycle_before is stale (someone else called in between)."""
+
+    persists_cycle = True
+
+    def __init__(self, waiting=(), fail=False):
+        super().__init__(waiting, fail)
+        self.cycle = (0, 0)
+
+    def cycle_position(self):
+        return self.cycle
+
+    def call_customer(self, customer_id, counter, cycle_before=None, cycle_after=None):
+        if cycle_before is not None and cycle_before != self.cycle:
+            raise RuntimeError("A fila mudou enquanto você chamava. Tente de novo.")
+        super().call_customer(customer_id, counter)
+        if cycle_after is not None:
+            self.cycle = cycle_after
+
+
 @pytest.fixture
 def make_customer():
     return customer

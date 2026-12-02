@@ -147,3 +147,37 @@ def test_cleanup_removes_idle_rooms_but_never_main(pool, repo):
     assert cleanup_rooms(pool, max_idle_minutes=120) >= 1
     assert repo.touch() is False
     assert PostgresRepository(pool, MAIN_ROOM).touch() is True
+
+
+def test_cycle_is_stored_in_the_room_and_survives_a_restart(repo):
+    repo.add_customers(people(("P0", PriorityLevel.PRIORITY), ("P1", PriorityLevel.PRIORITY),
+                              ("P2", PriorityLevel.PRIORITY), ("C0", PriorityLevel.CONVENTIONAL)))
+    first = QueueManager(repository=repo)
+    for counter in (1, 2):
+        first.sync()
+        first.call_next(counter=counter)
+    assert repo.cycle_position() == (1, 0)  # two priority calls: conventional's turn
+
+    restarted = QueueManager(repository=repo)  # e.g. the app was redeployed
+    restarted.sync()
+    assert restarted.call_next(counter=3).name == "C0"
+    assert repo.cycle_position() == (0, 0)
+
+
+def test_stale_cycle_is_rejected_by_the_database(repo):
+    a_customer, b_customer = people(("P0", PriorityLevel.PRIORITY), ("P1", PriorityLevel.PRIORITY))
+    repo.add_customers([a_customer, b_customer])
+    repo.call_customer(a_customer.id, 1, cycle_before=(0, 0), cycle_after=(0, 1))
+    with pytest.raises(QueueError, match="mudou"):
+        repo.call_customer(b_customer.id, 2, cycle_before=(0, 0), cycle_after=(0, 1))
+    # the whole call was rolled back: the customer is still waiting
+    assert [c.name for c in repo.list_waiting()] == ["P1"]
+    assert repo.cycle_position() == (0, 1)
+
+
+def test_reset_restarts_the_cycle(repo):
+    (p,) = people(("P0", PriorityLevel.PRIORITY))
+    repo.add_customers([p])
+    repo.call_customer(p.id, 1, cycle_before=(0, 0), cycle_after=(1, 0))
+    repo.delete_all()
+    assert repo.cycle_position() == (0, 0)

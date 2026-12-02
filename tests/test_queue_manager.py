@@ -2,7 +2,7 @@ import pytest
 
 from bank_queue.core.models import CustomerStatus, PriorityLevel
 from bank_queue.core.queue_manager import QueueManager
-from tests.conftest import FakeRepository, customer
+from tests.conftest import FakeCycleRepository, FakeRepository, customer
 
 S, P, C = PriorityLevel.SUPER, PriorityLevel.PRIORITY, PriorityLevel.CONVENTIONAL
 
@@ -106,6 +106,43 @@ class TestRepository:
     def test_sync_without_repository_fails_clearly(self):
         with pytest.raises(RuntimeError):
             QueueManager().sync()
+
+
+class TestPersistedCycle:
+    def waiting(self):
+        return [customer("P0", P), customer("P1", P, 1), customer("P2", P, 2), customer("C0", C, 3)]
+
+    def test_cycle_survives_a_new_manager(self):
+        """A restart creates a new manager; the cycle continues from the repository."""
+        repo = FakeCycleRepository(self.waiting())
+        first = QueueManager(repository=repo)
+        first.sync()
+        assert [first.call_next(counter=1).name for _ in range(2)] == ["P0", "P1"]
+
+        restarted = QueueManager(repository=repo)
+        restarted.sync()
+        assert restarted.call_next(counter=1).name == "C0"
+
+    def test_two_managers_share_the_cycle(self):
+        """Two servers (two managers) on the same repository keep a single 2:1 cycle."""
+        repo = FakeCycleRepository(self.waiting())
+        a, b = QueueManager(repository=repo), QueueManager(repository=repo)
+        called = []
+        for manager in (a, b, a):
+            manager.sync()
+            called.append(manager.call_next(counter=len(called) + 1).name)
+        assert called == ["P0", "P1", "C0"]
+
+    def test_stale_cycle_is_rejected_and_rolled_back(self):
+        repo = FakeCycleRepository(self.waiting())
+        a, b = QueueManager(repository=repo), QueueManager(repository=repo)
+        a.sync()
+        b.sync()
+        a.call_next(counter=1)  # moves the cycle; b has not synced since
+        with pytest.raises(RuntimeError, match="mudou"):
+            b.call_next(counter=2)
+        assert b.cycle_position() == (0, 0)
+        assert b.queue(P)[0].name == "P0"
 
 
 class TestNextTurn:
