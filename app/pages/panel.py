@@ -1,12 +1,16 @@
 import json
+import time
 from pathlib import Path
 
 import streamlit as st
 
-from app.services import error_message, get_manager, operator_allowed, password_required, require_repository
+from app.services import error_message, get_manager, is_demo, operator_allowed, password_required, require_repository
 from bank_queue.core.models import PriorityLevel
 
 REFRESH_SECONDS = 5
+# In demo mode the panel stops refreshing after this long without interaction, so a
+# forgotten tab does not keep querying the database (and keep Neon awake) for hours.
+IDLE_MINUTES = 15
 HTML_PATH = Path(__file__).resolve().parents[1] / "static" / "panel.html"
 QUEUE_KEYS = {PriorityLevel.SUPER: "super", PriorityLevel.PRIORITY: "priority", PriorityLevel.CONVENTIONAL: "conventional"}
 
@@ -64,7 +68,17 @@ def render_html(payload: dict | None) -> str:
     return html.replace("const DATA = null;", f"const DATA = {data};", 1)
 
 
+def mark_activity() -> None:
+    st.session_state.last_activity = time.monotonic()
+
+
+def resume() -> None:
+    st.session_state.paused = False
+    mark_activity()
+
+
 def call_next(counter: int) -> None:
+    resume()
     if not operator_allowed():
         st.session_state.notice = ("error", "Digite a senha do operador na barra lateral.")
         return
@@ -83,6 +97,7 @@ def call_next(counter: int) -> None:
 
 
 def finish(counter: int) -> None:
+    resume()
     if not operator_allowed():
         st.session_state.notice = ("error", "Digite a senha do operador na barra lateral.")
         return
@@ -93,8 +108,7 @@ def finish(counter: int) -> None:
         st.session_state.notice = ("error", error_message(e))
 
 
-@st.fragment(run_every=REFRESH_SECONDS)
-def panel() -> None:
+def render_panel() -> None:
     try:
         payload = build_payload(st.session_state.started)
     except Exception as e:
@@ -103,8 +117,20 @@ def panel() -> None:
     st.iframe(render_html(payload), height=1060)
 
 
+@st.fragment(run_every=REFRESH_SECONDS)
+def live_panel() -> None:
+    idle = time.monotonic() - st.session_state.get("last_activity", 0)
+    if is_demo() and idle > IDLE_MINUTES * 60:
+        st.session_state.paused = True
+        st.rerun()  # full rerun: the page switches to the paused view below
+    render_panel()
+
+
 require_repository()
 st.session_state.setdefault("started", False)
+st.session_state.setdefault("paused", False)
+if not st.session_state.paused:
+    mark_activity()  # every full rerun comes from the visitor (page load, click)
 started = st.session_state.started
 enabled = started and operator_allowed()
 
@@ -114,6 +140,7 @@ with st.container(border=True):
         if st.button("Atendimento iniciado" if started else "Iniciar atendimento", icon=":material/play_arrow:",
                      disabled=started, width="stretch"):
             st.session_state.started = True
+            resume()
             st.rerun()
     with c_counter:
         counter = st.number_input("Guichê", min_value=1, max_value=99, value=1, step=1)
@@ -130,4 +157,10 @@ if "notice" in st.session_state:
     kind, text = st.session_state.pop("notice")
     getattr(st, kind)(text)
 
-panel()
+if st.session_state.paused:
+    c_text, c_button = st.columns([4, 1], vertical_alignment="center")
+    c_text.info(f"Painel pausado depois de {IDLE_MINUTES} minutos sem uso, para não consultar o banco à toa.")
+    c_button.button("Retomar", icon=":material/play_arrow:", on_click=resume, width="stretch")
+    render_panel()  # last state, without auto-refresh
+else:
+    live_panel()
